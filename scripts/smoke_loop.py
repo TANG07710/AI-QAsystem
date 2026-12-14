@@ -1,0 +1,269 @@
+"""完整闭环验证：登录 → 工种/技术栈 → 上传 → 分析 → 章节编辑 → 索引 → 检索 →
+链接抓取 → 对话（范围确认 / 出题 / 评阅 / 三级解锁 / 换一题 / 太难 / 跳过 / 答疑）→
+进度 → 评估 → 学习记录 → 删除资料。
+
+用独立 DATA_DIR 跑，不动演示数据。需要 8080 模型服务与公网。
+用法：./.venv/bin/python scripts/smoke_loop.py
+"""
+
+import json
+import os
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+work_dir = tempfile.mkdtemp()
+os.environ["DATA_DIR"] = work_dir
+os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
+os.environ.setdefault("DEV_LOGIN", "true")
+os.environ.setdefault("JWT_SECRET", "smoke-test-secret")
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.services.qa import CHOICE_STEM
+
+client = TestClient(app)
+
+GO_DOC = """# Go 语言核心
+
+## 1 变量与类型
+
+Go 是静态类型语言，使用 var 关键字声明变量，也支持 := 短变量声明。未显式初始化的变量取零值：数值为 0，字符串为空串，布尔为 false，指针、切片、映射、通道和接口为 nil。
+
+## 2 函数与 defer
+
+函数用 func 关键字声明，支持多返回值。defer 语句把函数调用推迟到外层函数返回时执行，常用于释放资源。多个 defer 按后进先出（LIFO）顺序执行。
+
+defer 的参数在声明时就求值，不是执行时求值。defer 与 recover 配合可以捕获 panic 并恢复，但 recover 只在 defer 调用的函数中直接调用时有效。
+
+## 3 channel
+
+channel 是 goroutine 之间通信的管道，遵循 CSP 模型。无缓冲 channel 的发送会阻塞直到有接收方准备好，因此天然构成同步点；有缓冲 channel 在缓冲区满时阻塞。
+
+close 关闭 channel 后，接收方读完剩余数据会收到零值，用逗号 ok 判断是否已关闭。向已关闭的 channel 发送会 panic。
+
+## 4 goroutine
+
+goroutine 是由 Go 运行时管理的轻量级线程，用 go 关键字启动，初始栈只有几 KB。GMP 调度器把 goroutine 分配到少量系统线程上执行。
+
+runtime.GOMAXPROCS 决定同时执行 Go 代码的 CPU 核数，默认等于机器核数。
+"""
+
+LINK_URL = "https://go.dev/doc/effective_go"
+LEVELS = ["基础", "中等", "进阶"]
+
+stages: list[tuple[str, bool, str]] = []
+
+
+def record(stage: str, ok: bool, detail: str) -> None:
+    stages.append((stage, ok, detail))
+    print(f"{'✓' if ok else '✗'} {stage:<14} {detail}")
+
+
+def consume(response) -> dict:
+    final: dict = {}
+    for line in response.iter_lines():
+        if line.startswith("data: "):
+            event = json.loads(line[6:])
+            if "delta" not in event:
+                final = event
+    return final
+
+
+def stream(path: str, payload: dict | None = None) -> dict:
+    with client.stream("POST", path, json=payload) as response:
+        response.raise_for_status()
+        return consume(response)
+
+
+def wait_material(material_id: int, expected: set[str]) -> dict:
+    for _ in range(240):
+        state = client.get(f"/api/materials/{material_id}").json()
+        if state["status"] in expected:
+            return state
+        time.sleep(0.5)
+    raise RuntimeError(f"等待超时：{state}")
+
+
+def main() -> None:
+    print("闭环验证\n")
+
+    client.post("/api/auth/dev-login", params={"login_name": "dev"}).raise_for_status()
+    me = client.get("/api/auth/me")
+    record("登录", me.status_code == 200, f"HTTP {me.status_code}，用户 {me.json().get('login')}")
+
+    job_type = client.post("/api/job-types", json={"template_key": "backend"}).json()
+    stack = client.post(
+        f"/api/job-types/{job_type['id']}/tech-stacks", json={"name": "Go"}
+    ).json()
+    cards = client.get("/api/job-types").json()
+    record(
+        "工种与技术栈",
+        cards[0]["stack_count"] == 1,
+        f"{job_type['name']} → {stack['name']}，工作栏 {cards[0]['stack_count']} 个技术栈",
+    )
+
+    path = Path(work_dir) / "go-core.md"
+    path.write_text(GO_DOC, encoding="utf-8")
+    with path.open("rb") as handle:
+        material = client.post(
+            f"/api/tech-stacks/{stack['id']}/materials/file",
+            files={"file": ("go-core.md", handle, "text/markdown")},
+        ).json()
+    state = wait_material(material["id"], {"awaiting_confirm", "failed"})
+    analysis = state.get("analysis") or {}
+    record(
+        "上传与分析",
+        state["status"] == "awaiting_confirm" and not analysis.get("warnings"),
+        f"{analysis.get('char_count')} 字符 / {analysis.get('block_count')} 段 / "
+        f"目录 {analysis.get('toc_count')} 项，告警 {len(analysis.get('warnings', []))} 条",
+    )
+
+    chapters = client.get(f"/api/materials/{material['id']}/chapters").json()
+    auto_count = len(chapters)
+    edits = [
+        {"title": c["title"], "block_start": c["block_start"], "block_end": c["block_end"]}
+        for c in chapters
+    ]
+    edits[0]["title"] = "变量与类型（已改名）"
+    edits[0]["block_end"] = edits[1]["block_end"]
+    del edits[1]
+    saved = client.put(
+        f"/api/materials/{material['id']}/chapters", json={"chapters": edits}
+    ).json()
+    record(
+        "章节编辑",
+        len(saved) == auto_count - 1 and saved[0]["title"].endswith("已改名）"),
+        f"自动 {auto_count} 章 → 改名 + 合并首两章后 {len(saved)} 章",
+    )
+
+    client.post(f"/api/materials/{material['id']}/index").raise_for_status()
+    state = wait_material(material["id"], {"ready", "failed"})
+    record("建立索引", state["status"] == "ready", f"状态 {state['status']}")
+
+    hits = client.get(
+        f"/api/tech-stacks/{stack['id']}/search", params={"q": "defer 的执行顺序"}
+    ).json()
+    record(
+        "检索",
+        bool(hits) and hits[0]["chapter_id"] is not None,
+        f"命中 {len(hits)} 条，首条归属章节 {hits[0]['chapter_id'] if hits else '无'}",
+    )
+
+    linked = client.post(
+        f"/api/tech-stacks/{stack['id']}/materials/url", json={"url": LINK_URL}
+    ).json()
+    link_state = wait_material(linked["id"], {"awaiting_confirm", "failed"})
+    link_analysis = link_state.get("analysis") or {}
+    record(
+        "链接抓取",
+        link_state["status"] == "awaiting_confirm" and link_analysis.get("hostname") == "go.dev",
+        f"标题「{link_state['title']}」，来源 {link_analysis.get('hostname')}，"
+        f"{link_analysis.get('char_count')} 字符",
+    )
+
+    conversation = client.post(
+        "/api/conversations", json={"tech_stack_id": stack["id"], "title": "闭环验证"}
+    ).json()
+    cid = conversation["id"]
+    stream(f"/api/conversations/{cid}/messages", {"content": "我今天学了 Go 的 defer 和 channel"})
+    detail = client.get(f"/api/conversations/{cid}").json()
+    scope = detail["conversation"]["scope_chapter_ids"]
+    record("范围确认", bool(scope), f"推断出 {len(scope or [])} 个章节")
+
+    question = stream(f"/api/conversations/{cid}/scope/confirm")["question"]
+    record(
+        "出题",
+        not CHOICE_STEM.search(question["stem"]),
+        f"难度 {question['difficulty']}，{len(question['points'])} 个考察点，开放问答题",
+    )
+
+    graded = stream(
+        f"/api/questions/{question['id']}/answers",
+        {"content": "多个 defer 按后进先出顺序执行，最后声明的最先执行；defer 的参数在声明时就求值。"},
+    )["answer"]
+    record("评阅", graded["verdict"] in ("基本正确", "部分正确", "有误"), f"结论 {graded['verdict']}")
+
+    levels = []
+    for _ in range(3):
+        unlocked = stream(f"/api/questions/{question['id']}/unlock")
+        levels.append(unlocked["level"])
+    record("三级解锁", levels == [1, 2, 3], f"解锁到第 {levels} 级")
+
+    replaced = stream(f"/api/conversations/{cid}/questions", {})["question"]
+    record(
+        "换一题",
+        replaced["stem"] != question["stem"] and not CHOICE_STEM.search(replaced["stem"]),
+        f"新题与上一题不同，难度 {replaced['difficulty']}",
+    )
+
+    partial = stream(
+        f"/api/questions/{replaced['id']}/answers",
+        {"content": f"我只想到了这一点：{replaced['points'][0]}，其他的不太确定。"},
+    )["answer"]
+    record("部分作答", partial["verdict"] in ("部分正确", "基本正确"), f"结论 {partial['verdict']}")
+
+    easier = LEVELS[max(0, LEVELS.index(replaced["difficulty"]) - 1)]
+    lowered = stream(f"/api/conversations/{cid}/questions", {"difficulty": easier})["question"]
+    record("太难", lowered["difficulty"] == easier, f"指定 {easier}，实际 {lowered['difficulty']}")
+
+    short_graded = stream(f"/api/questions/{lowered['id']}/answers", {"content": "不会"})["answer"]
+    record("过短作答", short_graded["verdict"] == "有误", f"「不会」→ {short_graded['verdict']}")
+
+    to_skip = stream(f"/api/conversations/{cid}/questions", {})["question"]
+    client.post(f"/api/questions/{to_skip['id']}/skip").raise_for_status()
+    detail = client.get(f"/api/conversations/{cid}").json()
+    skipped = [item["skipped"] for item in detail["questions"]]
+    record("跳过", skipped[-1] is True, f"共 {len(skipped)} 题，末题已标记跳过")
+
+    answer_text = ""
+    with client.stream(
+        "POST",
+        f"/api/conversations/{cid}/messages",
+        json={"content": "无缓冲 channel 和有缓冲 channel 有什么区别？"},
+    ) as response:
+        for line in response.iter_lines():
+            if line.startswith("data: "):
+                event = json.loads(line[6:])
+                if "delta" in event:
+                    answer_text += event["delta"]
+    record("答疑", bool(answer_text.strip()), f"回答 {len(answer_text)} 字")
+
+    answered = sum(1 for item in detail["questions"] if item["answers"])
+    progress = client.get(f"/api/tech-stacks/{stack['id']}/progress").json()
+    record(
+        "章节进度",
+        progress["total_chapters"] == len(saved),
+        f"共 {progress['total_chapters']} 章（未确认的链接资料不计入），"
+        f"学习中 {progress['learning']}，未学 {progress['unstarted']}",
+    )
+
+    evaluation = stream(f"/api/tech-stacks/{stack['id']}/evaluations")["evaluation"]
+    record(
+        "评估",
+        0 <= evaluation["total"] <= 100,
+        f"{evaluation['total']} 分，" + " / ".join(
+            f"{item['name']} {item['score']}" for item in evaluation["dimensions"]
+        ),
+    )
+
+    records = client.get("/api/conversations").json()
+    record("学习记录", len(records) == 1, f"回看 {len(records)} 段对话、{answered} 道已作答题")
+
+    before = progress["total_chapters"]
+    client.delete(f"/api/materials/{material['id']}").raise_for_status()
+    after = client.get(f"/api/tech-stacks/{stack['id']}/progress").json()["total_chapters"]
+    record("删除资料", after < before, f"章节数 {before} → {after}")
+
+    failed = [item for item in stages if not item[1]]
+    print(f"\n{len(stages) - len(failed)} / {len(stages)} 步通过")
+    if failed:
+        raise SystemExit("未通过：" + "、".join(item[0] for item in failed))
+
+
+if __name__ == "__main__":
+    main()

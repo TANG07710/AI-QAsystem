@@ -1,0 +1,230 @@
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class TechStackCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
+    icon: str | None = None
+
+
+class TechStackOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    icon: str | None
+
+
+class JobTypeCreate(BaseModel):
+    template_key: str | None = None
+    name: str | None = Field(default=None, max_length=64)
+    description: str = Field(default="", max_length=256)
+
+
+class JobTypeOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    description: str
+    icon: str | None
+
+
+class JobTypeCard(JobTypeOut):
+    stack_count: int
+    total_chapters: int
+    mastered_chapters: int
+    progress: float
+    has_material: bool
+
+
+class TemplateGroup(BaseModel):
+    name: str
+    stacks: list[str]
+
+
+class JobTypeTemplate(BaseModel):
+    key: str
+    name: str
+    groups: list[TemplateGroup]
+    added: bool
+
+
+class JobTypeDetail(BaseModel):
+    job_type: JobTypeOut
+    stacks: list[TechStackOut]
+    template_groups: list[TemplateGroup]
+
+
+class MaterialUrlCreate(BaseModel):
+    url: str = Field(min_length=1, max_length=1024)
+    title: str | None = None
+
+
+class MaterialOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tech_stack_id: int
+    source_type: str
+    title: str
+    url: str | None
+    status: str
+    error: str | None
+    analysis: dict | None
+
+
+class ChapterOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    title: str
+    order_index: int
+    block_start: int
+    block_end: int
+    status: str
+
+
+class ChapterEdit(BaseModel):
+    title: str = Field(min_length=1, max_length=256)
+    block_start: int = Field(ge=0)
+    block_end: int = Field(gt=0)
+
+
+class ChaptersUpdate(BaseModel):
+    chapters: list[ChapterEdit] = Field(min_length=1)
+
+
+class BlockOut(BaseModel):
+    index: int
+    text: str
+    page: int | None
+    heading_path: list[str]
+
+
+class SearchHit(BaseModel):
+    chunk_id: str
+    chapter_id: int | None
+    text: str
+    heading_path: str
+    page: int | None
+    score: float
+
+
+class ConversationCreate(BaseModel):
+    tech_stack_id: int
+    title: str = ""
+
+
+class ConversationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tech_stack_id: int
+    title: str
+    status: str
+    scope_chapter_ids: list[int] | None
+
+
+class MessageCreate(BaseModel):
+    content: str = Field(min_length=1)
+
+
+class QuestionCreate(BaseModel):
+    difficulty: Literal["基础", "中等", "进阶"] | None = None
+
+
+class MessageOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    role: str
+    kind: str
+    content: str
+    question_id: int | None
+
+
+class AnswerCreate(BaseModel):
+    content: str = Field(min_length=1)
+
+
+class AnswerOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    question_id: int
+    content: str
+    verdict: str | None
+    comment: str | None
+    reference_answer: str | None
+    citations: list[str]
+    unlock_level: int
+
+
+class QuestionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    chapter_id: int | None
+    stem: str
+    points: list[str]
+    difficulty: str
+    skipped: bool
+
+
+class QuestionDetail(QuestionOut):
+    answers: list[AnswerOut]
+
+
+class ConversationDetail(BaseModel):
+    conversation: ConversationOut
+    messages: list[MessageOut]
+    questions: list[QuestionDetail]
+
+
+class UnlockOut(BaseModel):
+    level: int
+    level_name: str
+    content: str
+
+
+class ChapterStatusUpdate(BaseModel):
+    status: Literal["未学", "学习中", "已掌握", "跳过"]
+
+
+class ChapterProgressOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    title: str
+    order_index: int
+    status: str
+    answered: int
+    correct: int
+    threshold: int
+
+
+class StackProgressOut(BaseModel):
+    total_chapters: int
+    mastered: int
+    learning: int
+    unstarted: int
+    skipped: int
+    progress: float
+    chapters: list[ChapterProgressOut]
+
+
+class EvaluationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    tech_stack_id: int
+    scope: str
+    chapter_id: int | None
+    total: int
+    dimensions: list[dict]
+    evidence: list[dict]
+    advice: dict
+    created_at: datetime

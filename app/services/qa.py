@@ -1,0 +1,309 @@
+import re
+from collections import Counter
+from collections.abc import Iterator
+
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.models import Answer, Chapter, Conversation, Message, Question, UsageLog
+from app.services import llm
+from app.services.prompts import (
+    QA_TASK,
+    QUESTION_TASK,
+    REVIEW_TASK,
+    SCOPE_CONFIRM,
+    UNLOCK_TASK,
+    UNLOCK_LEVEL_NAMES,
+    build_messages,
+    document_block,
+)
+from app.services.progress import open_chapter_ids, refresh_chapter_status
+from app.services.retriever import Retriever, ScoredChunk
+
+# 2026-12-11 两次实测：提示词禁止后仍会出「以下哪项描述是正确的？」这种没有选项的选择题，
+# 所以在代码里硬拦截，命中就带着纠正提示重出。
+CHOICE_STEM = re.compile(
+    r"以下.{0,3}(哪[项个种些]?|说法|描述|选项|情形)|下列|哪一[项个种]|正确的是|错误的是"
+)
+CHOICE_RETRY_HINT = "\n\n上一版出成了选择题，已经作废。这次必须是开放问答题，题干不能出现「以下哪项」「下列」「正确的是」这类字样。"
+
+SHORT_ANSWER_CHARS = 15
+
+
+def log_usage(session: Session, user_id: int, task: str, usage: dict | None) -> None:
+    if usage is not None:
+        session.add(UsageLog(user_id=user_id, task=task, **usage))
+
+
+def fit_budget(hits: list[ScoredChunk], budget: int) -> list[ScoredChunk]:
+    selected: list[ScoredChunk] = []
+    total = 0
+    for hit in hits:
+        if selected and total + hit.token_count > budget:
+            break
+        selected.append(hit)
+        total += hit.token_count
+    return selected
+
+
+def infer_scope(
+    session: Session, conversation: Conversation, text: str, user_id: int, retriever: Retriever
+) -> list[Chapter]:
+    hits = retriever.search(user_id, str(conversation.tech_stack_id), text, top_k=12)
+    counts = Counter(hit.chapter_id for hit in hits if hit.chapter_id is not None)
+    chapter_ids = [chapter_id for chapter_id, _ in counts.most_common(3)]
+    found = {
+        chapter.id: chapter
+        for chapter in session.query(Chapter).filter(Chapter.id.in_(chapter_ids))
+    }
+    return [found[chapter_id] for chapter_id in chapter_ids if chapter_id in found]
+
+
+def scope_reply(chapters: list[Chapter]) -> str:
+    chapter_list = "\n".join(
+        f"{index}. {chapter.title}" for index, chapter in enumerate(chapters, start=1)
+    )
+    return SCOPE_CONFIRM.format(chapter_list=chapter_list)
+
+
+def _retrieve(
+    session: Session,
+    conversation: Conversation,
+    user_id: int,
+    retriever: Retriever,
+    query: str,
+) -> list[ScoredChunk]:
+    chapter_ids = open_chapter_ids(session, conversation.scope_chapter_ids)
+    if not chapter_ids:
+        return []
+    hits = retriever.search(
+        user_id,
+        str(conversation.tech_stack_id),
+        query,
+        top_k=6,
+        chapter_ids=chapter_ids,
+    )
+    return fit_budget(hits, settings.prompt_chunk_budget)
+
+
+def generate_question_events(
+    session: Session,
+    conversation: Conversation,
+    user_id: int,
+    retriever: Retriever,
+    difficulty: str | None = None,
+    asked: list[str] | None = None,
+) -> Iterator[dict]:
+    chapter_ids = open_chapter_ids(session, conversation.scope_chapter_ids)
+    if not chapter_ids:
+        raise ValueError("所选章节下没有可用的资料片段")
+    candidates = retriever.search(
+        user_id,
+        str(conversation.tech_stack_id),
+        conversation.scope_text,
+        top_k=12,
+        chapter_ids=chapter_ids,
+    )
+    shift = len(asked or []) % len(candidates)
+    rotated = candidates[shift:] + candidates[:shift]
+    chunks = fit_budget(rotated, settings.prompt_chunk_budget)
+    if not chunks:
+        raise ValueError("所选章节下没有可用的资料片段")
+    hint = f"本次难度指定为「{difficulty}」。" if difficulty else ""
+    asked_hint = ""
+    if asked:
+        lines = "\n".join(f"  {index}. {stem}" for index, stem in enumerate(asked, start=1))
+        asked_hint = f"- 已经出过的题目，不要重复，也不要考同样的考察点：\n{lines}"
+    task = QUESTION_TASK.format(difficulty_hint=hint, asked_hint=asked_hint)
+    data, usage = None, None
+    for attempt in range(3):
+        # 提示词禁不住选择题，命中就带着纠正提示重出，最多三次。
+        messages = build_messages(
+            document_block(chunks), task if attempt == 0 else task + CHOICE_RETRY_HINT
+        )
+        for event in llm.stream_json(
+            messages, max_tokens=400, required=("stem", "points"), temperature=0.6
+        ):
+            if "data" in event:
+                data, usage = event["data"], event["usage"]
+            else:
+                yield event
+        if not CHOICE_STEM.search(str(data["stem"])):
+            break
+    log_usage(session, user_id, "question", usage)
+    chapter_id = Counter(chunk.chapter_id for chunk in chunks).most_common(1)[0][0]
+    question = Question(
+        conversation_id=conversation.id,
+        chapter_id=chapter_id,
+        stem=data["stem"],
+        points=[str(point) for point in data["points"]],
+        difficulty=data.get("difficulty", "中等"),
+        chunk_ids=[chunk.chunk_id for chunk in chunks],
+    )
+    session.add(question)
+    session.commit()
+    yield {
+        "done": True,
+        "question": {
+            "id": question.id,
+            "chapter_id": question.chapter_id,
+            "stem": question.stem,
+            "points": question.points,
+            "difficulty": question.difficulty,
+        },
+    }
+
+
+def _pending_answer(session: Session, question: Question) -> Answer:
+    answer = (
+        session.query(Answer)
+        .filter(Answer.question_id == question.id, Answer.content == "")
+        .order_by(Answer.id.desc())
+        .first()
+    )
+    if answer is None:
+        answer = Answer(question_id=question.id, content="")
+        session.add(answer)
+        session.flush()
+    return answer
+
+
+def grade_answer_events(
+    session: Session,
+    question: Question,
+    content: str,
+    user_id: int,
+    retriever: Retriever,
+) -> Iterator[dict]:
+    chunks = retriever.by_ids(user_id, question.chunk_ids)
+    task = REVIEW_TASK.format(
+        stem=question.stem,
+        count=len(question.points),
+        points="\n".join(
+            f"{index}. {point}" for index, point in enumerate(question.points, start=1)
+        ),
+        answer=content,
+    )
+    messages = build_messages(document_block(chunks), task)
+    data, usage = None, None
+    for event in llm.stream_json(
+        messages, max_tokens=600, required=("points_hit", "comment", "reference_answer")
+    ):
+        if "data" in event:
+            data, usage = event["data"], event["usage"]
+        else:
+            yield event
+    log_usage(session, user_id, "review", usage)
+    allowed = {f"片段{index}" for index in range(1, len(chunks) + 1)}
+    hits = [bool(item) for item in data["points_hit"]][: len(question.points)]
+    hit_count = sum(hits)
+    verdict = (
+        "基本正确"
+        if hit_count == len(question.points)
+        else "部分正确"
+        if hit_count
+        else "有误"
+    )
+    comment = data["comment"]
+    # 8B 偶尔会把没答到的考察点标成命中，过短的作答一律按未作答处理，不给它判断的余地。
+    if len(content.strip()) < SHORT_ANSWER_CHARS:
+        verdict = "有误"
+        comment = (
+            f"作答只有 {len(content.strip())} 字，少于 {SHORT_ANSWER_CHARS} 字，按未作答处理。{comment}"
+        )
+    answer = _pending_answer(session, question)
+    answer.content = content
+    answer.verdict = verdict
+    answer.comment = comment
+    answer.reference_answer = data["reference_answer"]
+    answer.citations = [item for item in data.get("citations", []) if item in allowed]
+    session.commit()
+    if question.chapter_id is not None:
+        chapter = session.get(Chapter, question.chapter_id)
+        if chapter is not None:
+            refresh_chapter_status(session, chapter)
+            session.commit()
+    yield {
+        "done": True,
+        "answer": {
+            "id": answer.id,
+            "question_id": question.id,
+            "content": answer.content,
+            "verdict": answer.verdict,
+            "comment": answer.comment,
+            "reference_answer": answer.reference_answer,
+            "citations": answer.citations,
+            "unlock_level": answer.unlock_level,
+        },
+    }
+
+
+def next_unlock_level(session: Session, question: Question) -> int:
+    current = (
+        session.query(func.max(Answer.unlock_level))
+        .filter(Answer.question_id == question.id)
+        .scalar()
+        or 0
+    )
+    return current + 1
+
+
+def unlock_events(
+    session: Session, question: Question, user_id: int, retriever: Retriever
+) -> Iterator[dict]:
+    level = next_unlock_level(session, question)
+    if level > 3:
+        raise ValueError("已经给出完整答案")
+    chunks = retriever.by_ids(user_id, question.chunk_ids)
+    previous = [
+        message.content
+        for message in session.query(Message)
+        .filter(Message.question_id == question.id, Message.kind == "unlock")
+        .order_by(Message.id)
+    ]
+    task = UNLOCK_TASK.format(
+        level=level,
+        stem=question.stem,
+        points="；".join(question.points),
+        previous="；".join(previous) or "无",
+    )
+    parts: list[str] = []
+    usage = None
+    for event in llm.stream_text(build_messages(document_block(chunks), task), max_tokens=400):
+        if "delta" in event:
+            parts.append(event["delta"])
+        else:
+            usage = event["usage"]
+        yield event
+    log_usage(session, user_id, f"unlock{level}", usage)
+    text = "".join(parts)
+    graded = (
+        session.query(Answer)
+        .filter(Answer.question_id == question.id, Answer.verdict.is_not(None))
+        .order_by(Answer.id)
+        .first()
+    )
+    (graded or _pending_answer(session, question)).unlock_level = level
+    session.add(
+        Message(
+            conversation_id=question.conversation_id,
+            question_id=question.id,
+            role="assistant",
+            kind="unlock",
+            content=text,
+        )
+    )
+    session.commit()
+    yield {"done": True, "level": level, "level_name": UNLOCK_LEVEL_NAMES[level], "content": text}
+
+
+def qa_messages(
+    session: Session,
+    conversation: Conversation,
+    question_text: str,
+    user_id: int,
+    retriever: Retriever,
+) -> list[dict]:
+    chunks = _retrieve(session, conversation, user_id, retriever, question_text)
+    return build_messages(document_block(chunks), QA_TASK.format(question=question_text))

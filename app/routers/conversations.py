@@ -1,0 +1,302 @@
+import json
+from collections.abc import Callable, Iterator
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
+from sqlalchemy.orm import Session
+
+from app.db import SessionLocal, get_db
+from app.deps import get_current_user
+from app.models import Answer, Conversation, Message, Question, TechStack, User
+from app.schemas import (
+    AnswerCreate,
+    AnswerOut,
+    ConversationCreate,
+    ConversationDetail,
+    ConversationOut,
+    MessageCreate,
+    MessageOut,
+    QuestionCreate,
+    QuestionDetail,
+    QuestionOut,
+)
+from app.services import llm, qa
+from app.services.embedder import get_embedder
+from app.services.retriever import Retriever
+from app.services.usage import ensure_message_quota, ensure_question_quota
+from app.services.vectorstore import get_vector_store
+
+router = APIRouter(prefix="/api", tags=["conversations"])
+
+ASKED_LIMIT = 5
+STEM_MAX_CHARS = 60
+
+
+def _asked_stems(session: Session, conversation_id: int) -> list[str]:
+    stems = (
+        session.query(Question.stem)
+        .filter(Question.conversation_id == conversation_id)
+        .order_by(Question.id.desc())
+        .limit(ASKED_LIMIT)
+        .all()
+    )
+    return [stem[:STEM_MAX_CHARS] for (stem,) in reversed(stems)]
+
+
+def _retriever() -> Retriever:
+    return Retriever(get_embedder(), get_vector_store())
+
+
+def _owned_conversation(session: Session, user: User, conversation_id: int) -> Conversation:
+    conversation = session.get(Conversation, conversation_id)
+    if conversation is None or conversation.user_id != user.id:
+        raise HTTPException(status_code=404, detail="对话不存在")
+    return conversation
+
+
+def _owned_question(session: Session, user: User, question_id: int) -> Question:
+    question = session.get(Question, question_id)
+    if question is None:
+        raise HTTPException(status_code=404, detail="题目不存在")
+    _owned_conversation(session, user, question.conversation_id)
+    return question
+
+
+def _sse(source: Callable[[], Iterator[dict]]) -> StreamingResponse:
+    def generate() -> Iterator[str]:
+        try:
+            for event in source():
+                yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+        except (ValueError, llm.ModelFormatError) as exc:
+            yield f"data: {json.dumps({'error': str(exc)}, ensure_ascii=False)}\n\n"
+
+    return StreamingResponse(generate(), media_type="text/event-stream")
+
+
+@router.post("/conversations", response_model=ConversationOut, status_code=201)
+def create_conversation(
+    payload: ConversationCreate,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+) -> Conversation:
+    stack = session.get(TechStack, payload.tech_stack_id)
+    if stack is None or stack.user_id != user.id:
+        raise HTTPException(status_code=404, detail="技术栈不存在")
+    conversation = Conversation(user_id=user.id, tech_stack_id=stack.id, title=payload.title)
+    session.add(conversation)
+    session.commit()
+    return conversation
+
+
+@router.get("/conversations", response_model=list[ConversationOut])
+def list_conversations(
+    tech_stack_id: int | None = None,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+) -> list[Conversation]:
+    query = session.query(Conversation).filter(Conversation.user_id == user.id)
+    if tech_stack_id is not None:
+        query = query.filter(Conversation.tech_stack_id == tech_stack_id)
+    return query.order_by(Conversation.id.desc()).all()
+
+
+@router.get("/conversations/{conversation_id}", response_model=ConversationDetail)
+def get_conversation(
+    conversation_id: int,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+) -> ConversationDetail:
+    conversation = _owned_conversation(session, user, conversation_id)
+    messages = (
+        session.query(Message)
+        .filter(Message.conversation_id == conversation.id)
+        .order_by(Message.id)
+        .all()
+    )
+    questions = (
+        session.query(Question)
+        .filter(Question.conversation_id == conversation.id)
+        .order_by(Question.id)
+        .all()
+    )
+    return ConversationDetail(
+        conversation=ConversationOut.model_validate(conversation),
+        messages=[MessageOut.model_validate(message) for message in messages],
+        questions=[
+            QuestionDetail(
+                **QuestionOut.model_validate(question).model_dump(),
+                answers=[
+                    AnswerOut.model_validate(answer)
+                    for answer in session.query(Answer)
+                    .filter(Answer.question_id == question.id)
+                    .order_by(Answer.id)
+                ],
+            )
+            for question in questions
+        ],
+    )
+
+
+@router.post("/conversations/{conversation_id}/messages")
+def post_message(
+    conversation_id: int,
+    payload: MessageCreate,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+) -> StreamingResponse:
+    conversation = _owned_conversation(session, user, conversation_id)
+    ensure_message_quota(session, user.id)
+    session.add(
+        Message(conversation_id=conversation.id, role="user", kind="text", content=payload.content)
+    )
+
+    if conversation.status == "scoping":
+        chapters = qa.infer_scope(session, conversation, payload.content, user.id, _retriever())
+        if not chapters:
+            session.rollback()
+            raise HTTPException(status_code=422, detail="没有找到与这段描述相关的章节")
+        conversation.scope_text = payload.content
+        conversation.scope_chapter_ids = [chapter.id for chapter in chapters]
+        reply = qa.scope_reply(chapters)
+        session.add(
+            Message(conversation_id=conversation.id, role="assistant", kind="text", content=reply)
+        )
+        session.commit()
+        return _sse(lambda: iter([{"delta": reply}, {"done": True}]))
+
+    messages = qa.qa_messages(session, conversation, payload.content, user.id, _retriever())
+    user_id = user.id
+    session.commit()
+
+    def source() -> Iterator[dict]:
+        parts: list[str] = []
+        usage = None
+        for event in llm.stream_text(messages, max_tokens=600):
+            if "delta" in event:
+                parts.append(event["delta"])
+            else:
+                usage = event["usage"]
+            yield event
+        with SessionLocal() as stream_session:
+            stream_session.add(
+                Message(
+                    conversation_id=conversation_id,
+                    role="assistant",
+                    kind="text",
+                    content="".join(parts),
+                )
+            )
+            qa.log_usage(stream_session, user_id, "qa", usage)
+            stream_session.commit()
+        yield {"done": True}
+
+    return _sse(source)
+
+
+@router.post("/conversations/{conversation_id}/scope/confirm")
+def confirm_scope(
+    conversation_id: int,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+) -> StreamingResponse:
+    conversation = _owned_conversation(session, user, conversation_id)
+    if conversation.status != "scoping" or not conversation.scope_chapter_ids:
+        raise HTTPException(status_code=409, detail="当前对话没有待确认的范围")
+    ensure_question_quota(session, user.id)
+    user_id = user.id
+
+    def source() -> Iterator[dict]:
+        with SessionLocal() as stream_session:
+            target = stream_session.get(Conversation, conversation_id)
+            yield from qa.generate_question_events(
+                stream_session,
+                target,
+                user_id,
+                _retriever(),
+                asked=_asked_stems(stream_session, conversation_id),
+            )
+            target.status = "practicing"
+            stream_session.commit()
+
+    return _sse(source)
+
+
+@router.post("/conversations/{conversation_id}/questions")
+def next_question(
+    conversation_id: int,
+    payload: QuestionCreate | None = None,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+) -> StreamingResponse:
+    conversation = _owned_conversation(session, user, conversation_id)
+    if conversation.status != "practicing":
+        raise HTTPException(status_code=409, detail="请先确认学习范围")
+    ensure_question_quota(session, user.id)
+    user_id = user.id
+    difficulty = payload.difficulty if payload else None
+
+    def source() -> Iterator[dict]:
+        with SessionLocal() as stream_session:
+            target = stream_session.get(Conversation, conversation_id)
+            yield from qa.generate_question_events(
+                stream_session,
+                target,
+                user_id,
+                _retriever(),
+                difficulty,
+                _asked_stems(stream_session, conversation_id),
+            )
+
+    return _sse(source)
+
+
+@router.post("/questions/{question_id}/skip", response_model=QuestionOut)
+def skip_question(
+    question_id: int,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+) -> Question:
+    question = _owned_question(session, user, question_id)
+    question.skipped = True
+    session.commit()
+    return question
+
+
+@router.post("/questions/{question_id}/answers")
+def submit_answer(
+    question_id: int,
+    payload: AnswerCreate,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+) -> StreamingResponse:
+    _owned_question(session, user, question_id)
+    user_id = user.id
+    content = payload.content
+
+    def source() -> Iterator[dict]:
+        with SessionLocal() as stream_session:
+            question = stream_session.get(Question, question_id)
+            yield from qa.grade_answer_events(
+                stream_session, question, content, user_id, _retriever()
+            )
+
+    return _sse(source)
+
+
+@router.post("/questions/{question_id}/unlock")
+def unlock_question(
+    question_id: int,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+) -> StreamingResponse:
+    question = _owned_question(session, user, question_id)
+    if qa.next_unlock_level(session, question) > 3:
+        raise HTTPException(status_code=409, detail="已经给出完整答案")
+    user_id = user.id
+
+    def source() -> Iterator[dict]:
+        with SessionLocal() as stream_session:
+            target = stream_session.get(Question, question_id)
+            yield from qa.unlock_events(stream_session, target, user_id, _retriever())
+
+    return _sse(source)

@@ -1,0 +1,427 @@
+import { ArrowLeft, Lightbulb, Loader2, RefreshCw, Send, SkipForward, Sparkles, TrendingDown, TrendingUp } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { Badge, Button, Card, Textarea } from "../components/ui";
+import {
+  api,
+  extractPartialField,
+  streamEvents,
+  type Answer,
+  type ConversationDetail,
+  type Evaluation,
+  type Message,
+  type QuestionDetail,
+} from "../lib/api";
+
+const VERDICT_TONES: Record<string, "success" | "warning" | "danger"> = {
+  基本正确: "success",
+  部分正确: "warning",
+  有误: "danger",
+};
+
+const LEVELS = ["基础", "中等", "进阶"];
+
+function shift(difficulty: string, delta: number): string {
+  const index = LEVELS.indexOf(difficulty);
+  return LEVELS[Math.min(LEVELS.length - 1, Math.max(0, (index < 0 ? 1 : index) + delta))];
+}
+
+export function ConversationPage() {
+  const { conversationId } = useParams();
+  const id = Number(conversationId);
+
+  const [detail, setDetail] = useState<ConversationDetail | null>(null);
+  const [input, setInput] = useState("");
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [streamText, setStreamText] = useState("");
+  const [evaluation, setEvaluation] = useState<Evaluation | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setDetail(await api.getConversation(id));
+      setError(null);
+    } catch (exc) {
+      setError(exc instanceof Error ? exc.message : "加载失败");
+    }
+  }, [id]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function run(label: string, action: () => Promise<unknown>) {
+    setBusy(label);
+    setStreamText("");
+    setError(null);
+    try {
+      await action();
+      await load();
+    } catch (exc) {
+      setError(exc instanceof Error ? exc.message : "操作失败");
+    } finally {
+      setBusy(null);
+      setStreamText("");
+    }
+  }
+
+  async function ask(difficulty?: string) {
+    await streamEvents(
+      `/api/conversations/${id}/questions`,
+      difficulty ? { difficulty } : {},
+      (delta) => setStreamText((text) => text + delta),
+    );
+  }
+
+  const current: QuestionDetail | null = detail?.questions.at(-1) ?? null;
+  const currentAnswer: Answer | null = current?.answers.at(-1) ?? null;
+  const unlockMessages: Message[] =
+    detail?.messages.filter((message) => message.kind === "unlock" && message.question_id === current?.id) ??
+    [];
+  const scoping = detail?.conversation.status === "scoping";
+  const scopeReady = Boolean(detail?.conversation.scope_chapter_ids?.length);
+
+  const streamingStem = extractPartialField(streamText, "stem");
+  const streamingComment = extractPartialField(streamText, "comment");
+
+  return (
+    <div className="mx-auto flex max-w-3xl flex-col gap-6">
+      <Link
+        to={detail ? `/stacks/${detail.conversation.tech_stack_id}` : "/"}
+        className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-900"
+      >
+        <ArrowLeft className="h-4 w-4" />
+        返回技术栈
+      </Link>
+
+      <header className="flex items-center justify-between">
+        <h1 className="text-xl font-semibold">{detail?.conversation.title || "对话"}</h1>
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={!detail || busy !== null}
+          onClick={() =>
+            void run("evaluate", async () => {
+              const final = await streamEvents(
+                `/api/tech-stacks/${detail!.conversation.tech_stack_id}/evaluations`,
+                undefined,
+                () => {},
+              );
+              setEvaluation(final.evaluation as Evaluation);
+            })
+          }
+        >
+          <Sparkles className="h-4 w-4" />
+          评估一下
+        </Button>
+      </header>
+
+      {error ? <p className="text-sm text-rose-600">{error}</p> : null}
+
+      <section className="space-y-3">
+        {detail?.messages
+          .filter((message) => message.kind === "text")
+          .map((message) => (
+            <div
+              key={message.id}
+              className={
+                message.role === "user"
+                  ? "ml-auto max-w-[80%] rounded-xl bg-slate-900 px-4 py-2 text-sm text-white"
+                  : "max-w-[80%] rounded-xl bg-white px-4 py-2 text-sm text-slate-700 ring-1 ring-slate-200"
+              }
+            >
+              <p className="whitespace-pre-wrap">{message.content}</p>
+            </div>
+          ))}
+        {busy === "message" && streamText ? (
+          <div className="max-w-[80%] rounded-xl bg-white px-4 py-2 text-sm text-slate-700 ring-1 ring-slate-200">
+            <p className="whitespace-pre-wrap">{streamText}</p>
+          </div>
+        ) : null}
+      </section>
+
+      {scoping ? (
+        <Card className="space-y-3">
+          <p className="text-sm text-slate-600">说说你这次学了什么，我会从资料里找出对应章节。</p>
+          <Textarea
+            rows={3}
+            placeholder="例如：我今天学了 Go 的函数和 defer"
+            value={input}
+            onChange={(event) => setInput(event.target.value)}
+          />
+          <div className="flex gap-2">
+            <Button
+              disabled={!input.trim() || busy !== null}
+              onClick={() =>
+                void run("message", async () => {
+                  const content = input.trim();
+                  setInput("");
+                  await streamEvents(
+                    `/api/conversations/${id}/messages`,
+                    { content },
+                    (delta) => setStreamText((text) => text + delta),
+                  );
+                })
+              }
+            >
+              {busy === "message" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+              发送
+            </Button>
+            {scopeReady ? (
+              <Button
+                variant="secondary"
+                disabled={busy !== null}
+                onClick={() =>
+                  void run("question", async () => {
+                    await streamEvents(
+                      `/api/conversations/${id}/scope/confirm`,
+                      undefined,
+                      (delta) => setStreamText((text) => text + delta),
+                    );
+                  })
+                }
+              >
+                确认范围，开始出题
+              </Button>
+            ) : null}
+          </div>
+        </Card>
+      ) : null}
+
+      {busy === "question" && streamingStem ? (
+        <Card>
+          <p className="text-xs text-slate-400">正在出题…</p>
+          <p className="mt-2 text-sm">{streamingStem}</p>
+        </Card>
+      ) : null}
+
+      {current ? (
+        <Card className="space-y-4">
+          <div className="flex items-center gap-2">
+            <Badge tone="info">{current.difficulty}</Badge>
+            {current.skipped ? <Badge tone="warning">已跳过，不计分</Badge> : null}
+            <span className="text-xs text-slate-400">第 {detail?.questions.length} 题</span>
+          </div>
+          <p className="text-base font-medium">{current.stem}</p>
+          <p className="text-xs text-slate-500">考察点：{current.points.join("；")}</p>
+
+          {unlockMessages.map((message, index) => (
+            <div key={message.id} className="rounded-lg bg-amber-50 p-3">
+              <p className="text-xs font-medium text-amber-700">
+                第 {index + 1} 级 {["提示", "思路", "完整答案"][index]}
+              </p>
+              <p className="mt-1 whitespace-pre-wrap text-sm text-amber-900">{message.content}</p>
+            </div>
+          ))}
+
+          {currentAnswer?.verdict ? (
+            <div className="space-y-2 rounded-lg bg-slate-50 p-4">
+              <div className="flex items-center gap-2">
+                <Badge tone={VERDICT_TONES[currentAnswer.verdict] ?? "neutral"}>
+                  {currentAnswer.verdict}
+                </Badge>
+                <span className="text-xs text-slate-400">你的作答：{currentAnswer.content}</span>
+              </div>
+              <p className="text-sm text-slate-700">
+                {busy === "answer" && streamingComment ? streamingComment : currentAnswer.comment}
+              </p>
+              <p className="text-sm text-slate-600">参考答案：{currentAnswer.reference_answer}</p>
+              {currentAnswer.citations.length > 0 ? (
+                <p className="text-xs text-slate-400">引用：{currentAnswer.citations.join("、")}</p>
+              ) : null}
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <Textarea
+                rows={4}
+                placeholder="写下你的理解，答不上来可以先点提示"
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+              />
+              {busy === "answer" && streamingComment ? (
+                <p className="text-sm text-slate-500">{streamingComment}</p>
+              ) : null}
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-2">
+            {!currentAnswer?.verdict ? (
+              <Button
+                disabled={!draft.trim() || busy !== null || current.skipped}
+                onClick={() =>
+                  void run("answer", async () => {
+                    const content = draft.trim();
+                    setDraft("");
+                    await streamEvents(
+                      `/api/questions/${current.id}/answers`,
+                      { content },
+                      (delta) => setStreamText((text) => text + delta),
+                    );
+                  })
+                }
+              >
+                {busy === "answer" ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                提交作答
+              </Button>
+            ) : null}
+
+            {unlockMessages.length < 3 ? (
+              <Button
+                variant="secondary"
+                disabled={busy !== null}
+                onClick={() =>
+                  void run("unlock", async () => {
+                    await streamEvents(
+                      `/api/questions/${current.id}/unlock`,
+                      undefined,
+                      (delta) => setStreamText((text) => text + delta),
+                    );
+                  })
+                }
+              >
+                <Lightbulb className="h-4 w-4" />
+                {["提示", "思路", "完整答案"][unlockMessages.length]}
+              </Button>
+            ) : null}
+
+            <Button
+              variant="ghost"
+              disabled={busy !== null}
+              onClick={() =>
+                void run("question", async () => {
+                  if (!currentAnswer?.verdict) await api.skipQuestion(current.id);
+                  await ask();
+                })
+              }
+            >
+              <RefreshCw className="h-4 w-4" />
+              换一题
+            </Button>
+
+            <Button
+              variant="ghost"
+              disabled={busy !== null}
+              onClick={() =>
+                void run("question", async () => {
+                  if (!currentAnswer?.verdict) await api.skipQuestion(current.id);
+                  await ask(shift(current.difficulty, -1));
+                })
+              }
+            >
+              <TrendingDown className="h-4 w-4" />
+              太难
+            </Button>
+
+            <Button
+              variant="ghost"
+              disabled={busy !== null}
+              onClick={() =>
+                void run("question", async () => {
+                  if (!currentAnswer?.verdict) await api.skipQuestion(current.id);
+                  await ask(shift(current.difficulty, 1));
+                })
+              }
+            >
+              <TrendingUp className="h-4 w-4" />
+              太简单
+            </Button>
+
+            {!currentAnswer?.verdict && !current.skipped ? (
+              <Button
+                variant="ghost"
+                disabled={busy !== null}
+                onClick={() => void run("skip", () => api.skipQuestion(current.id))}
+              >
+                <SkipForward className="h-4 w-4" />
+                跳过
+              </Button>
+            ) : null}
+          </div>
+        </Card>
+      ) : null}
+
+      {!scoping ? (
+        <Card className="space-y-3">
+          <p className="text-sm text-slate-600">有不懂的可以直接问，我会基于你的资料回答。</p>
+          <Textarea
+            rows={2}
+            placeholder="提问…"
+            value={input}
+            onChange={(event) => setInput(event.target.value)}
+          />
+          <Button
+            disabled={!input.trim() || busy !== null}
+            onClick={() =>
+              void run("message", async () => {
+                const content = input.trim();
+                setInput("");
+                await streamEvents(
+                  `/api/conversations/${id}/messages`,
+                  { content },
+                  (delta) => setStreamText((text) => text + delta),
+                );
+              })
+            }
+          >
+            {busy === "message" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+            提问
+          </Button>
+        </Card>
+      ) : null}
+
+      {evaluation ? (
+        <Card className="space-y-4">
+          <div className="flex items-baseline gap-3">
+            <h2 className="text-base font-semibold">学习评估</h2>
+            <span className="text-3xl font-semibold">{evaluation.total}</span>
+            <span className="text-sm text-slate-500">分</span>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            {evaluation.dimensions.map((dimension) => (
+              <div key={dimension.key} className="rounded-lg bg-slate-50 p-3">
+                <p className="text-xs text-slate-500">
+                  {dimension.name}（{dimension.weight}%）
+                </p>
+                <p className="text-lg font-semibold">{dimension.score}</p>
+                <p className="text-xs text-slate-500">{dimension.note}</p>
+              </div>
+            ))}
+          </div>
+          {evaluation.advice.weak_points ? (
+            <p className="text-sm text-slate-700">薄弱点：{evaluation.advice.weak_points}</p>
+          ) : null}
+          {evaluation.advice.next_steps?.length ? (
+            <div className="space-y-1">
+              <p className="text-xs text-slate-500">下一步</p>
+              {evaluation.advice.next_steps.map((step, index) => (
+                <Link
+                  key={index}
+                  to={`/stacks/${evaluation.tech_stack_id}`}
+                  className="block rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-800 hover:bg-sky-100"
+                >
+                  章节 {step.chapter_id}：{step.reason}
+                </Link>
+              ))}
+            </div>
+          ) : null}
+          {evaluation.advice.review ? (
+            <p className="text-sm text-slate-600">复习建议：{evaluation.advice.review}</p>
+          ) : null}
+          <details className="text-sm">
+            <summary className="cursor-pointer text-slate-500">评分依据（{evaluation.evidence.length} 题）</summary>
+            <div className="mt-2 space-y-2">
+              {evaluation.evidence.map((item) => (
+                <div key={item.question_id} className="rounded-lg bg-slate-50 p-3">
+                  <p className="font-medium">{item.stem}</p>
+                  <p className="text-xs text-slate-500">你的作答：{item.answer}</p>
+                  <p className="text-xs text-slate-500">点评：{item.comment}</p>
+                </div>
+              ))}
+            </div>
+          </details>
+        </Card>
+      ) : null}
+    </div>
+  );
+}

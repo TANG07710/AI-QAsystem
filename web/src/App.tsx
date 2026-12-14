@@ -1,0 +1,24 @@
+import { Navigate, Route, Routes } from "react-router-dom";
+import { Layout } from "./components/layout";
+import { ConversationPage } from "./pages/conversation";
+import { JobTypePage } from "./pages/job-type";
+import { RecordsPage } from "./pages/records";
+import { StackPage } from "./pages/stack";
+import { StacksPage } from "./pages/stacks";
+import { WorkbenchPage } from "./pages/workbench";
+
+export function App() {
+  return (
+    <Routes>
+      <Route element={<Layout />}>
+        <Route path="/" element={<WorkbenchPage />} />
+        <Route path="/job-types/:jobTypeId" element={<JobTypePage />} />
+        <Route path="/stacks" element={<StacksPage />} />
+        <Route path="/stacks/:stackId" element={<StackPage />} />
+        <Route path="/conversations/:conversationId" element={<ConversationPage />} />
+        <Route path="/records" element={<RecordsPage />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Route>
+    </Routes>
+  );
+}

@@ -1,0 +1,195 @@
+import json
+from collections.abc import Iterator
+
+from sqlalchemy.orm import Session
+
+from app.models import Chapter, Evaluation, Question
+from app.services import llm
+from app.services.progress import confirmed_chapters, first_answers
+from app.services.prompts import EVALUATION_TASK, build_messages
+from app.services.qa import log_usage
+
+MIN_ANSWERS = 3
+MAX_WEAK_QUESTIONS = 5
+UNLOCK_DEPTH = {0: 1.0, 1: 0.75, 2: 0.5, 3: 0.25}
+VERDICT_ORDER = {"有误": 0, "部分正确": 1}
+
+
+def collect_stats(session: Session, tech_stack_id: int, chapter_id: int | None = None) -> dict:
+    chapters = confirmed_chapters(session, tech_stack_id)
+    if chapter_id is not None:
+        chapters = [chapter for chapter in chapters if chapter.id == chapter_id]
+    chapter_ids = [chapter.id for chapter in chapters]
+    answers = first_answers(session, chapter_ids) if chapter_ids else []
+    questions = (
+        {
+            question.id: question
+            for question in session.query(Question).filter(Question.chapter_id.in_(chapter_ids))
+        }
+        if chapter_ids
+        else {}
+    )
+
+    per_chapter = []
+    for chapter in chapters:
+        chapter_answers = [
+            answer for answer in answers if questions[answer.question_id].chapter_id == chapter.id
+        ]
+        per_chapter.append(
+            {
+                "id": chapter.id,
+                "title": chapter.title,
+                "status": chapter.status,
+                "answered": len(chapter_answers),
+                "correct": sum(1 for item in chapter_answers if item.verdict == "基本正确"),
+                "partial": sum(1 for item in chapter_answers if item.verdict == "部分正确"),
+                "wrong": sum(1 for item in chapter_answers if item.verdict == "有误"),
+            }
+        )
+
+    answered = len(answers)
+    correct = sum(1 for answer in answers if answer.verdict == "基本正确")
+    partial = sum(1 for answer in answers if answer.verdict == "部分正确")
+    wrong = sum(1 for answer in answers if answer.verdict == "有误")
+    touched = sum(1 for item in per_chapter if item["answered"] > 0)
+
+    weak = []
+    for answer in answers:
+        if answer.verdict == "基本正确":
+            continue
+        question = questions[answer.question_id]
+        weak.append(
+            {
+                "question_id": question.id,
+                "chapter_id": question.chapter_id,
+                "stem": question.stem,
+                "answer": answer.content,
+                "verdict": answer.verdict,
+                "comment": answer.comment or "",
+            }
+        )
+    weak.sort(key=lambda item: VERDICT_ORDER.get(item["verdict"], 2))
+
+    return {
+        "scope": "chapter" if chapter_id is not None else "tech_stack",
+        "answered": answered,
+        "correct": correct,
+        "partial": partial,
+        "wrong": wrong,
+        "touched_chapters": touched,
+        "total_chapters": len(chapters),
+        "coverage": round(touched / len(chapters), 4) if chapters else 0.0,
+        "accuracy": round((correct + 0.5 * partial) / answered, 4) if answered else 0.0,
+        "depth": round(sum(UNLOCK_DEPTH.get(a.unlock_level, 0.25) for a in answers) / answered, 4)
+        if answered
+        else 0.0,
+        "avg_unlock": round(sum(a.unlock_level for a in answers) / answered, 2) if answered else 0.0,
+        "chapters": per_chapter,
+        "weak": weak[:MAX_WEAK_QUESTIONS],
+    }
+
+
+def _evidence_document(stats: dict) -> str:
+    summary = {
+        key: stats[key]
+        for key in ("answered", "correct", "partial", "wrong", "coverage", "accuracy", "depth")
+    }
+    chapter_lines = "\n".join(
+        f"{item['id']}. {item['title']}（{item['status']}，作答 {item['answered']} 题，"
+        f"基本正确 {item['correct']} / 部分正确 {item['partial']} / 有误 {item['wrong']}）"
+        for item in stats["chapters"]
+    )
+    weak_lines = "\n".join(
+        f"{index}. 题目：{item['stem']}\n   结论：{item['verdict']}\n"
+        f"   学习者作答：{item['answer']}\n   点评：{item['comment']}"
+        for index, item in enumerate(stats["weak"], start=1)
+    )
+    return (
+        "<document>\n"
+        f"[作答统计]\n{json.dumps(summary, ensure_ascii=False)}\n\n"
+        f"[章节]\n{chapter_lines or '无'}\n\n"
+        f"[典型错题]\n{weak_lines or '无'}\n"
+        "</document>"
+    )
+
+
+def build_dimensions(stats: dict, expression: dict | None) -> list[dict]:
+    expression_score = int(expression.get("score", 0)) if expression else 0
+    expression_note = expression.get("note", "") if expression else ""
+    return [
+        {
+            "key": "coverage",
+            "name": "知识覆盖度",
+            "weight": 30,
+            "score": round(stats["coverage"] * 100),
+            "note": f"已作答 {stats['touched_chapters']} / {stats['total_chapters']} 章",
+        },
+        {
+            "key": "depth",
+            "name": "理解深度",
+            "weight": 30,
+            "score": round(stats["depth"] * 100),
+            "note": f"平均解锁到第 {stats['avg_unlock']} 级，未解锁计满分",
+        },
+        {
+            "key": "accuracy",
+            "name": "回答准确性",
+            "weight": 30,
+            "score": round(stats["accuracy"] * 100),
+            "note": f"基本正确 {stats['correct']} 题、部分正确 {stats['partial']} 题、有误 {stats['wrong']} 题",
+        },
+        {
+            "key": "expression",
+            "name": "表达清晰度",
+            "weight": 10,
+            "score": expression_score,
+            "note": expression_note,
+        },
+    ]
+
+
+def evaluate_events(
+    session: Session, user_id: int, tech_stack_id: int, chapter_id: int | None = None
+) -> Iterator[dict]:
+    stats = collect_stats(session, tech_stack_id, chapter_id)
+    if stats["answered"] < MIN_ANSWERS:
+        raise ValueError(
+            f"再多聊几题再评估（当前已作答 {stats['answered']} 题，至少需要 {MIN_ANSWERS} 题）"
+        )
+    messages = build_messages(_evidence_document(stats), EVALUATION_TASK)
+    data, usage = None, None
+    for event in llm.stream_json(messages, max_tokens=600, required=("expression", "advice")):
+        if "data" in event:
+            data, usage = event["data"], event["usage"]
+        else:
+            yield event
+
+    dimensions = build_dimensions(stats, data["expression"])
+    total = round(sum(item["weight"] / 100 * item["score"] for item in dimensions))
+    evaluation = Evaluation(
+        user_id=user_id,
+        tech_stack_id=tech_stack_id,
+        scope=stats["scope"],
+        chapter_id=chapter_id,
+        total=total,
+        dimensions=dimensions,
+        evidence=stats["weak"],
+        advice=data["advice"],
+        stats={key: stats[key] for key in ("answered", "correct", "partial", "wrong", "coverage", "accuracy", "depth")},
+    )
+    session.add(evaluation)
+    log_usage(session, user_id, "evaluation", usage)
+    session.commit()
+    yield {
+        "done": True,
+        "evaluation": {
+            "id": evaluation.id,
+            "tech_stack_id": evaluation.tech_stack_id,
+            "scope": evaluation.scope,
+            "chapter_id": evaluation.chapter_id,
+            "total": evaluation.total,
+            "dimensions": evaluation.dimensions,
+            "evidence": evaluation.evidence,
+            "advice": evaluation.advice,
+        },
+    }
