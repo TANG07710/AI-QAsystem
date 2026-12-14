@@ -59,10 +59,26 @@ export function ConversationPage() {
       await action();
       await load();
     } catch (exc) {
-      setError(exc instanceof Error ? exc.message : "操作失败");
+      const message = exc instanceof Error ? exc.message : "操作失败";
+      setError(`${message}，请稍后再试`);
     } finally {
       setBusy(null);
       setStreamText("");
+    }
+  }
+
+  /** 发请求前清空输入框，失败时把内容放回去，避免网络抖动丢掉用户写好的作答。 */
+  async function sendWithRestore(
+    clear: (value: string | ((current: string) => string)) => void,
+    text: string,
+    action: () => Promise<unknown>,
+  ) {
+    clear("");
+    try {
+      await action();
+    } catch (exc) {
+      clear((current) => (current.trim() ? current : text));
+      throw exc;
     }
   }
 
@@ -156,11 +172,12 @@ export function ConversationPage() {
               onClick={() =>
                 void run("message", async () => {
                   const content = input.trim();
-                  setInput("");
-                  await streamEvents(
-                    `/api/conversations/${id}/messages`,
-                    { content },
-                    (delta) => setStreamText((text) => text + delta),
+                  await sendWithRestore(setInput, content, () =>
+                    streamEvents(
+                      `/api/conversations/${id}/messages`,
+                      { content },
+                      (delta) => setStreamText((text) => text + delta),
+                    ),
                   );
                 })
               }
@@ -200,6 +217,9 @@ export function ConversationPage() {
         <Card className="space-y-4">
           <div className="flex items-center gap-2">
             <Badge tone="info">{current.difficulty}</Badge>
+            {current.chapter_title ? (
+              <span className="text-xs text-slate-500">章节：{current.chapter_title}</span>
+            ) : null}
             {current.skipped ? <Badge tone="warning">已跳过，不计分</Badge> : null}
             <span className="text-xs text-slate-400">第 {detail?.questions.length} 题</span>
           </div>
@@ -227,8 +247,24 @@ export function ConversationPage() {
                 {busy === "answer" && streamingComment ? streamingComment : currentAnswer.comment}
               </p>
               <p className="text-sm text-slate-600">参考答案：{currentAnswer.reference_answer}</p>
-              {currentAnswer.citations.length > 0 ? (
-                <p className="text-xs text-slate-400">引用：{currentAnswer.citations.join("、")}</p>
+              {currentAnswer.citation_sources.length > 0 ? (
+                <details className="text-xs">
+                  <summary className="cursor-pointer text-slate-500">
+                    引用 {currentAnswer.citation_sources.length} 处原文
+                  </summary>
+                  <div className="mt-2 space-y-2">
+                    {currentAnswer.citation_sources.map((source) => (
+                      <div key={source.label} className="rounded-lg bg-white p-2 ring-1 ring-slate-200">
+                        <p className="text-slate-500">
+                          {source.material_title}
+                          {source.page ? ` · 第 ${source.page} 页` : ""}
+                          {source.heading_path ? ` · ${source.heading_path}` : ""}
+                        </p>
+                        <p className="mt-1 whitespace-pre-wrap text-slate-700">{source.text}</p>
+                      </div>
+                    ))}
+                  </div>
+                </details>
               ) : null}
             </div>
           ) : (
@@ -252,11 +288,12 @@ export function ConversationPage() {
                 onClick={() =>
                   void run("answer", async () => {
                     const content = draft.trim();
-                    setDraft("");
-                    await streamEvents(
-                      `/api/questions/${current.id}/answers`,
-                      { content },
-                      (delta) => setStreamText((text) => text + delta),
+                    await sendWithRestore(setDraft, content, () =>
+                      streamEvents(
+                        `/api/questions/${current.id}/answers`,
+                        { content },
+                        (delta) => setStreamText((text) => text + delta),
+                      ),
                     );
                   })
                 }
@@ -355,11 +392,12 @@ export function ConversationPage() {
             onClick={() =>
               void run("message", async () => {
                 const content = input.trim();
-                setInput("");
-                await streamEvents(
-                  `/api/conversations/${id}/messages`,
-                  { content },
-                  (delta) => setStreamText((text) => text + delta),
+                await sendWithRestore(setInput, content, () =>
+                  streamEvents(
+                    `/api/conversations/${id}/messages`,
+                    { content },
+                    (delta) => setStreamText((text) => text + delta),
+                  ),
                 );
               })
             }

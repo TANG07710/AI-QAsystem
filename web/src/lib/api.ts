@@ -124,6 +124,14 @@ export interface Message {
   question_id: number | null;
 }
 
+export interface CitationSource {
+  label: string;
+  material_title: string;
+  page: number | null;
+  heading_path: string;
+  text: string;
+}
+
 export interface Answer {
   id: number;
   question_id: number;
@@ -132,12 +140,14 @@ export interface Answer {
   comment: string | null;
   reference_answer: string | null;
   citations: string[];
+  citation_sources: CitationSource[];
   unlock_level: number;
 }
 
 export interface Question {
   id: number;
   chapter_id: number | null;
+  chapter_title: string | null;
   stem: string;
   points: string[];
   difficulty: string;

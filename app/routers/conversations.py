@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.db import SessionLocal, get_db
 from app.deps import get_current_user
-from app.models import Answer, Conversation, Message, Question, TechStack, User
+from app.models import Answer, Chapter, Conversation, Message, Question, TechStack, User
 from app.schemas import (
     AnswerCreate,
     AnswerOut,
@@ -119,14 +119,29 @@ def get_conversation(
         .order_by(Question.id)
         .all()
     )
+    chapter_titles = {
+        chapter.id: chapter.title
+        for chapter in session.query(Chapter).filter(
+            Chapter.tech_stack_id == conversation.tech_stack_id
+        )
+    }
+
+    def answer_out(question: Question, answer: Answer) -> AnswerOut:
+        data = AnswerOut.model_validate(answer).model_dump()
+        data["citation_sources"] = qa.resolve_citations(session, question, answer.citations)
+        return AnswerOut(**data)
+
     return ConversationDetail(
         conversation=ConversationOut.model_validate(conversation),
         messages=[MessageOut.model_validate(message) for message in messages],
         questions=[
             QuestionDetail(
-                **QuestionOut.model_validate(question).model_dump(),
+                **{
+                    **QuestionOut.model_validate(question).model_dump(),
+                    "chapter_title": chapter_titles.get(question.chapter_id),
+                },
                 answers=[
-                    AnswerOut.model_validate(answer)
+                    answer_out(question, answer)
                     for answer in session.query(Answer)
                     .filter(Answer.question_id == question.id)
                     .order_by(Answer.id)
@@ -146,11 +161,13 @@ def post_message(
 ) -> StreamingResponse:
     conversation = _owned_conversation(session, user, conversation_id)
     ensure_message_quota(session, user.id)
-    session.add(
-        Message(conversation_id=conversation.id, role="user", kind="text", content=payload.content)
-    )
 
     if conversation.status == "scoping":
+        session.add(
+            Message(
+                conversation_id=conversation.id, role="user", kind="text", content=payload.content
+            )
+        )
         chapters = qa.infer_scope(session, conversation, payload.content, user.id, _retriever())
         if not chapters:
             session.rollback()
@@ -164,7 +181,11 @@ def post_message(
         session.commit()
         return _sse(lambda: iter([{"delta": reply}, {"done": True}]))
 
+    # 先取历史再落库本轮提问，否则本轮提问会同时出现在历史和任务指令里。
     messages = qa.qa_messages(session, conversation, payload.content, user.id, _retriever())
+    session.add(
+        Message(conversation_id=conversation.id, role="user", kind="text", content=payload.content)
+    )
     user_id = user.id
     session.commit()
 

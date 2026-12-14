@@ -188,6 +188,19 @@ def main() -> None:
     )["answer"]
     record("评阅", graded["verdict"] in ("基本正确", "部分正确", "有误"), f"结论 {graded['verdict']}")
 
+    sources = graded.get("citation_sources") or []
+    record(
+        "引用还原",
+        bool(sources) and all(item["material_title"] and item["text"] for item in sources),
+        "；".join(
+            f"{item['material_title']}"
+            + (f" 第 {item['page']} 页" if item["page"] else "")
+            + (f"（{item['heading_path']}）" if item["heading_path"] else "")
+            for item in sources
+        )
+        or "评阅未给出引用",
+    )
+
     levels = []
     for _ in range(3):
         unlocked = stream(f"/api/questions/{question['id']}/unlock")
@@ -224,7 +237,7 @@ def main() -> None:
     with client.stream(
         "POST",
         f"/api/conversations/{cid}/messages",
-        json={"content": "无缓冲 channel 和有缓冲 channel 有什么区别？"},
+        json={"content": "无缓冲 channel 有什么特点？"},
     ) as response:
         for line in response.iter_lines():
             if line.startswith("data: "):
@@ -232,6 +245,23 @@ def main() -> None:
                 if "delta" in event:
                     answer_text += event["delta"]
     record("答疑", bool(answer_text.strip()), f"回答 {len(answer_text)} 字")
+
+    followup = ""
+    with client.stream(
+        "POST",
+        f"/api/conversations/{cid}/messages",
+        json={"content": "那它和有缓冲的有什么区别？"},
+    ) as response:
+        for line in response.iter_lines():
+            if line.startswith("data: "):
+                event = json.loads(line[6:])
+                if "delta" in event:
+                    followup += event["delta"]
+    record(
+        "答疑带上下文",
+        "无缓冲" in followup and "有缓冲" in followup,
+        f"追问里的「它」被解析成上一轮的无缓冲 channel，回答 {len(followup)} 字",
+    )
 
     answered = sum(1 for item in detail["questions"] if item["answers"])
     progress = client.get(f"/api/tech-stacks/{stack['id']}/progress").json()
@@ -253,6 +283,15 @@ def main() -> None:
 
     records = client.get("/api/conversations").json()
     record("学习记录", len(records) == 1, f"回看 {len(records)} 段对话、{answered} 道已作答题")
+
+    replay = client.get(f"/api/conversations/{cid}").json()
+    first_question = replay["questions"][0]
+    replayed_sources = first_question["answers"][0].get("citation_sources") or []
+    record(
+        "回看引用",
+        bool(first_question.get("chapter_title")) and bool(replayed_sources),
+        f"第 1 题归属「{first_question.get('chapter_title')}」，历史作答仍能展开 {len(replayed_sources)} 处原文",
+    )
 
     before = progress["total_chapters"]
     client.delete(f"/api/materials/{material['id']}").raise_for_status()

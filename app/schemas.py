@@ -150,6 +150,14 @@ class AnswerCreate(BaseModel):
     content: str = Field(min_length=1)
 
 
+class CitationSource(BaseModel):
+    label: str
+    material_title: str
+    page: int | None
+    heading_path: str
+    text: str
+
+
 class AnswerOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -160,6 +168,7 @@ class AnswerOut(BaseModel):
     comment: str | None
     reference_answer: str | None
     citations: list[str]
+    citation_sources: list[CitationSource] = Field(default_factory=list)
     unlock_level: int
 
 
@@ -168,6 +177,7 @@ class QuestionOut(BaseModel):
 
     id: int
     chapter_id: int | None
+    chapter_title: str | None = None
     stem: str
     points: list[str]
     difficulty: str

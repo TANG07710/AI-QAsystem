@@ -6,7 +6,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.models import Answer, Chapter, Conversation, Message, Question, UsageLog
+from app.models import Answer, Chapter, Chunk, Conversation, Material, Message, Question, UsageLog
 from app.services import llm
 from app.services.prompts import (
     QA_TASK,
@@ -29,6 +29,9 @@ CHOICE_STEM = re.compile(
 CHOICE_RETRY_HINT = "\n\n上一版出成了选择题，已经作废。这次必须是开放问答题，题干不能出现「以下哪项」「下列」「正确的是」这类字样。"
 
 SHORT_ANSWER_CHARS = 15
+
+# 追问里的「它」「这个」只有靠上一轮原文才能消解，所以答疑要带上最近的对话。
+QA_HISTORY_MESSAGES = 6
 
 
 def log_usage(session: Session, user_id: int, task: str, usage: dict | None) -> None:
@@ -110,7 +113,7 @@ def generate_question_events(
     chunks = fit_budget(rotated, settings.prompt_chunk_budget)
     if not chunks:
         raise ValueError("所选章节下没有可用的资料片段")
-    hint = f"本次难度指定为「{difficulty}」。" if difficulty else ""
+    hint = f"本次难度必须填「{difficulty}」，这是硬性要求，题目深浅也要按这个来。" if difficulty else ""
     asked_hint = ""
     if asked:
         lines = "\n".join(f"  {index}. {stem}" for index, stem in enumerate(asked, start=1))
@@ -138,7 +141,8 @@ def generate_question_events(
         chapter_id=chapter_id,
         stem=data["stem"],
         points=[str(point) for point in data["points"]],
-        difficulty=data.get("difficulty", "中等"),
+        # 模型偶尔不理会指定的难度；按钮承诺的是"降一档"，所以指定值优先于模型自评。
+        difficulty=difficulty or data.get("difficulty", "中等"),
         chunk_ids=[chunk.chunk_id for chunk in chunks],
     )
     session.add(question)
@@ -167,6 +171,41 @@ def _pending_answer(session: Session, question: Question) -> Answer:
         session.add(answer)
         session.flush()
     return answer
+
+
+def resolve_citations(session: Session, question: Question, labels: list[str]) -> list[dict]:
+    """把「片段N」还原成资料名、页码、标题路径与原文，供学习者展开核对。"""
+    if not labels or not question.chunk_ids:
+        return []
+    rows = session.query(Chunk).filter(Chunk.chroma_id.in_(question.chunk_ids)).all()
+    by_id = {row.chroma_id: row for row in rows}
+    titles = {
+        material.id: material.title
+        for material in session.query(Material).filter(
+            Material.id.in_({row.material_id for row in rows} or {0})
+        )
+    }
+    sources = []
+    for label in labels:
+        try:
+            index = int(label.removeprefix("片段")) - 1
+        except ValueError:
+            continue
+        if not 0 <= index < len(question.chunk_ids):
+            continue
+        chunk = by_id.get(question.chunk_ids[index])
+        if chunk is None:
+            continue
+        sources.append(
+            {
+                "label": label,
+                "material_title": titles.get(chunk.material_id, "未知资料"),
+                "page": chunk.page,
+                "heading_path": chunk.heading_path,
+                "text": chunk.text,
+            }
+        )
+    return sources
 
 
 def grade_answer_events(
@@ -234,6 +273,7 @@ def grade_answer_events(
             "comment": answer.comment,
             "reference_answer": answer.reference_answer,
             "citations": answer.citations,
+            "citation_sources": resolve_citations(session, question, answer.citations),
             "unlock_level": answer.unlock_level,
         },
     }
@@ -298,6 +338,18 @@ def unlock_events(
     yield {"done": True, "level": level, "level_name": UNLOCK_LEVEL_NAMES[level], "content": text}
 
 
+def recent_history(session: Session, conversation_id: int) -> list[dict]:
+    """最近若干轮答疑原文，按时间正序。调用前不要把本轮提问写进库里。"""
+    rows = (
+        session.query(Message)
+        .filter(Message.conversation_id == conversation_id, Message.kind == "text")
+        .order_by(Message.id.desc())
+        .limit(QA_HISTORY_MESSAGES)
+        .all()
+    )
+    return [{"role": row.role, "content": row.content} for row in reversed(rows)]
+
+
 def qa_messages(
     session: Session,
     conversation: Conversation,
@@ -306,4 +358,7 @@ def qa_messages(
     retriever: Retriever,
 ) -> list[dict]:
     chunks = _retrieve(session, conversation, user_id, retriever, question_text)
-    return build_messages(document_block(chunks), QA_TASK.format(question=question_text))
+    history = recent_history(session, conversation.id)
+    return build_messages(
+        document_block(chunks), QA_TASK.format(question=question_text), history
+    )
