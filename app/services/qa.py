@@ -6,13 +6,25 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.models import Answer, Chapter, Chunk, Conversation, Material, Message, Question, UsageLog
+from app.models import (
+    Answer,
+    Chapter,
+    Chunk,
+    Conversation,
+    ConversationSummary,
+    Material,
+    Message,
+    Question,
+    UsageLog,
+)
 from app.services import llm
 from app.services.prompts import (
     QA_TASK,
     QUESTION_TASK,
     REVIEW_TASK,
     SCOPE_CONFIRM,
+    SUMMARY_TASK,
+    SYSTEM_PROMPT,
     UNLOCK_TASK,
     UNLOCK_LEVEL_NAMES,
     build_messages,
@@ -32,6 +44,9 @@ SHORT_ANSWER_CHARS = 15
 
 # 追问里的「它」「这个」只有靠上一轮原文才能消解，所以答疑要带上最近的对话。
 QA_HISTORY_MESSAGES = 6
+# 超出最近若干轮的原文积够一批再压成摘要，避免每轮都多花一次模型调用。
+SUMMARY_BATCH = 6
+SUMMARY_MAX_CHARS = 1200
 
 
 def log_usage(session: Session, user_id: int, task: str, usage: dict | None) -> None:
@@ -352,6 +367,59 @@ def recent_history(session: Session, conversation_id: int) -> list[dict]:
     return [{"role": row.role, "content": row.content} for row in reversed(rows)]
 
 
+def ensure_summary(session: Session, conversation: Conversation) -> str | None:
+    """把滑出最近若干轮窗口的答疑原文压成一段摘要，失败时退回旧摘要，不阻塞提问。"""
+    row = session.get(ConversationSummary, conversation.id)
+    covered = row.covered_message_id if row is not None else 0
+    pending = (
+        session.query(Message)
+        .filter(
+            Message.conversation_id == conversation.id,
+            Message.kind == "text",
+            Message.id > covered,
+        )
+        .order_by(Message.id)
+        .all()
+    )
+    if len(pending) <= QA_HISTORY_MESSAGES + SUMMARY_BATCH:
+        # row 为 None 时不能直接 row.content，下面的三元表达式要保住这一点。
+        return (row.content or None) if row is not None else None
+
+    older = pending[:-QA_HISTORY_MESSAGES]
+    transcript = "\n".join(
+        f"{'学习者' if message.role == 'user' else '助手'}：{message.content}"
+        for message in older
+    )
+    previous = row.content if row is not None and row.content else "无"
+    task = SUMMARY_TASK.format(previous=previous, transcript=transcript)
+    messages = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": task},
+    ]
+    parts: list[str] = []
+    usage = None
+    try:
+        for event in llm.stream_text(messages, max_tokens=300):
+            if "delta" in event:
+                parts.append(event["delta"])
+            else:
+                usage = event["usage"]
+    except Exception:
+        # 摘要只是辅助信息，压不出来就继续用旧摘要，别让答疑整体失败。
+        return (row.content or None) if row is not None else None
+    content = "".join(parts).strip()[:SUMMARY_MAX_CHARS]
+    if not content:
+        return (row.content or None) if row is not None else None
+    if row is None:
+        row = ConversationSummary(conversation_id=conversation.id, content="", covered_message_id=0)
+        session.add(row)
+    row.content = content
+    row.covered_message_id = older[-1].id
+    log_usage(session, conversation.user_id, "summary", usage)
+    session.commit()
+    return content
+
+
 def qa_messages(
     session: Session,
     conversation: Conversation,
@@ -360,7 +428,8 @@ def qa_messages(
     retriever: Retriever,
 ) -> list[dict]:
     chunks = _retrieve(session, conversation, user_id, retriever, question_text)
+    summary = ensure_summary(session, conversation)
     history = recent_history(session, conversation.id)
     return build_messages(
-        document_block(chunks), QA_TASK.format(question=question_text), history
+        document_block(chunks), QA_TASK.format(question=question_text), history, summary
     )

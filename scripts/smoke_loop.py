@@ -324,6 +324,18 @@ def main() -> None:
         f"scope={chapter_evaluation['scope']} chapter_id={chapter_evaluation['chapter_id']}",
     )
 
+    def coverage_of(result: dict) -> int:
+        return next(item["score"] for item in result["dimensions"] if item["key"] == "coverage")
+
+    has_idle = any(chapter["answered"] == 0 for chapter in progress["chapters"])
+    record(
+        "章节加权",
+        coverage_of(chapter_evaluation) == 100
+        and (not has_idle or coverage_of(evaluation) < 100),
+        f"单章覆盖度 {coverage_of(chapter_evaluation)}，技术栈覆盖度 {coverage_of(evaluation)}"
+        f"（{'存在未作答章节，按体量计入 0 分' if has_idle else '所有章节都已作答'}）",
+    )
+
     crossed = client.post(
         f"/api/tech-stacks/{stack['id']}/evaluations", params={"chapter_id": 9999}
     )

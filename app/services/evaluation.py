@@ -35,15 +35,28 @@ def collect_stats(session: Session, tech_stack_id: int, chapter_id: int | None =
         chapter_answers = [
             answer for answer in answers if questions[answer.question_id].chapter_id == chapter.id
         ]
+        chapter_answered = len(chapter_answers)
+        chapter_correct = sum(1 for item in chapter_answers if item.verdict == "基本正确")
+        chapter_partial = sum(1 for item in chapter_answers if item.verdict == "部分正确")
         per_chapter.append(
             {
                 "id": chapter.id,
                 "title": chapter.title,
                 "status": chapter.status,
-                "answered": len(chapter_answers),
-                "correct": sum(1 for item in chapter_answers if item.verdict == "基本正确"),
-                "partial": sum(1 for item in chapter_answers if item.verdict == "部分正确"),
+                # 技术栈分按章节加权，体量大的章节占的比重大；一章都没有作答时计 0。
+                "weight": max(1, chapter.block_end - chapter.block_start),
+                "answered": chapter_answered,
+                "correct": chapter_correct,
+                "partial": chapter_partial,
                 "wrong": sum(1 for item in chapter_answers if item.verdict == "有误"),
+                "cover": 1.0 if chapter_answered else 0.0,
+                "accuracy": (chapter_correct + 0.5 * chapter_partial) / chapter_answered
+                if chapter_answered
+                else 0.0,
+                "depth": sum(UNLOCK_DEPTH.get(item.unlock_level, 0.25) for item in chapter_answers)
+                / chapter_answered
+                if chapter_answered
+                else 0.0,
             }
         )
 
@@ -52,6 +65,13 @@ def collect_stats(session: Session, tech_stack_id: int, chapter_id: int | None =
     partial = sum(1 for answer in answers if answer.verdict == "部分正确")
     wrong = sum(1 for answer in answers if answer.verdict == "有误")
     touched = sum(1 for item in per_chapter if item["answered"] > 0)
+
+    total_weight = sum(item["weight"] for item in per_chapter)
+
+    def weighted(field: str) -> float:
+        if not total_weight:
+            return 0.0
+        return sum(item["weight"] * item[field] for item in per_chapter) / total_weight
 
     weak = []
     for answer in answers:
@@ -78,11 +98,9 @@ def collect_stats(session: Session, tech_stack_id: int, chapter_id: int | None =
         "wrong": wrong,
         "touched_chapters": touched,
         "total_chapters": len(chapters),
-        "coverage": round(touched / len(chapters), 4) if chapters else 0.0,
-        "accuracy": round((correct + 0.5 * partial) / answered, 4) if answered else 0.0,
-        "depth": round(sum(UNLOCK_DEPTH.get(a.unlock_level, 0.25) for a in answers) / answered, 4)
-        if answered
-        else 0.0,
+        "coverage": round(weighted("cover"), 4),
+        "accuracy": round(weighted("accuracy"), 4),
+        "depth": round(weighted("depth"), 4),
         "avg_unlock": round(sum(a.unlock_level for a in answers) / answered, 2) if answered else 0.0,
         "chapters": per_chapter,
         "weak": weak[:MAX_WEAK_QUESTIONS],
@@ -122,7 +140,7 @@ def build_dimensions(stats: dict, expression: dict | None) -> list[dict]:
             "name": "知识覆盖度",
             "weight": 30,
             "score": round(stats["coverage"] * 100),
-            "note": f"已作答 {stats['touched_chapters']} / {stats['total_chapters']} 章",
+            "note": f"已作答 {stats['touched_chapters']} / {stats['total_chapters']} 章，按章节体量加权",
         },
         {
             "key": "depth",

@@ -75,6 +75,19 @@ QA_TASK = """任务：回答学习者的提问。
 - 如果资料有部分相关内容，就基于已有内容回答，不要加「【资料未覆盖】」。
 - 直接用自然语言回答，不要输出 JSON。"""
 
+SUMMARY_TASK = """任务：把下面更早的对话压缩进已有摘要，供后续提问时参考。
+
+已有摘要：
+{previous}
+
+本次要并入的对话：
+{transcript}
+
+要求：
+- 合并成一段不超过 200 字的中文摘要，只保留学习者问过什么、助手给出的关键结论与仍在追问的点。
+- 不要遗漏「学习者对某个概念还有疑问」这类后续会追问的信息。
+- 只输出摘要正文，不要标题、不要 JSON、不要解释。"""
+
 EVALUATION_TASK = """任务：学习者请求一次学习评估。上面的资料是系统统计出的作答数据与典型错题。
 
 要求：
@@ -95,9 +108,15 @@ def document_block(chunks: list[ScoredChunk]) -> str:
     return "\n".join(lines)
 
 
-def build_messages(document: str, task: str, history: list[dict] | None = None) -> list[dict]:
+def build_messages(
+    document: str, task: str, history: list[dict] | None = None, summary: str | None = None
+) -> list[dict]:
+    system = SYSTEM_PROMPT
+    if summary:
+        # 更早的对话只保留摘要，放进 system 前缀；摘要更新频率低，不至于频繁失效缓存。
+        system = f"{SYSTEM_PROMPT}\n\n更早对话的摘要（供理解指代，不要复述）：\n{summary}"
     return [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": system},
         {"role": "user", "content": document},
         *(history or []),
         {"role": "user", "content": task},
