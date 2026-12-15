@@ -3,6 +3,8 @@ __pycache__/
 *.py[cod]
 .env
 data/
+.run/
+logs/
 web/node_modules/
 web/dist/
 .DS_Store
