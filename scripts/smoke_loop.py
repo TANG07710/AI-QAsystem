@@ -193,14 +193,32 @@ def main() -> None:
         f"{link_analysis.get('char_count')} 字符",
     )
 
+    other_stack = client.post(
+        f"/api/job-types/{job_type['id']}/tech-stacks", json={"name": "MySQL"}
+    ).json()
     conversation = client.post(
         "/api/conversations", json={"tech_stack_id": stack["id"], "title": "闭环验证"}
     ).json()
     cid = conversation["id"]
-    stream(f"/api/conversations/{cid}/messages", {"content": "我今天学了 Go 的 defer 和 channel"})
+    scope_reply = ""
+    with client.stream(
+        "POST",
+        f"/api/conversations/{cid}/messages",
+        json={"content": "我今天学了 Go 的 defer 和 channel，也想问问 MySQL 的索引"},
+    ) as response:
+        for line in response.iter_lines():
+            if line.startswith("data: "):
+                event = json.loads(line[6:])
+                if "delta" in event:
+                    scope_reply += event["delta"]
     detail = client.get(f"/api/conversations/{cid}").json()
     scope = detail["conversation"]["scope_chapter_ids"]
     record("范围确认", bool(scope), f"推断出 {len(scope or [])} 个章节")
+    record(
+        "提到其他技术栈",
+        other_stack["name"] in scope_reply and "新开" in scope_reply,
+        f"Go 对话里提到 {other_stack['name']}，范围回复附带新开对话询问",
+    )
 
     question = stream(f"/api/conversations/{cid}/scope/confirm")["question"]
     record(

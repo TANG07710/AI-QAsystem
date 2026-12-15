@@ -174,7 +174,9 @@ def post_message(
             raise HTTPException(status_code=422, detail="没有找到与这段描述相关的章节")
         conversation.scope_text = payload.content
         conversation.scope_chapter_ids = [chapter.id for chapter in chapters]
-        reply = qa.scope_reply(chapters)
+        reply = qa.scope_reply(chapters) + qa.scope_other_stack_note(
+            session, conversation, payload.content
+        )
         session.add(
             Message(conversation_id=conversation.id, role="assistant", kind="text", content=reply)
         )

@@ -15,6 +15,7 @@ from app.models import (
     Material,
     Message,
     Question,
+    TechStack,
     UsageLog,
 )
 from app.services import llm
@@ -420,6 +421,67 @@ def ensure_summary(session: Session, conversation: Conversation) -> str | None:
     return content
 
 
+def mentioned_other_stack(
+    session: Session, conversation: Conversation, text: str
+) -> TechStack | None:
+    stacks = (
+        session.query(TechStack)
+        .filter(TechStack.user_id == conversation.user_id)
+        .order_by(func.length(TechStack.name).desc())
+        .all()
+    )
+    for stack in stacks:
+        name = stack.name.strip()
+        if not name or stack.id == conversation.tech_stack_id:
+            continue
+        if name.isascii():
+            # 拉丁名按词边界匹配，"Go" 不该命中 goroutine、MongoDB 这类更长单词。
+            pattern = rf"(?<![A-Za-z0-9+#]){re.escape(name)}(?![A-Za-z0-9+#])"
+            hit = re.search(pattern, text, re.IGNORECASE)
+        else:
+            hit = name in text
+        if hit:
+            return stack
+    return None
+
+
+def _asked_new_conversation(
+    session: Session, conversation: Conversation, stack_name: str
+) -> bool:
+    recent = (
+        session.query(Message.content)
+        .filter(Message.conversation_id == conversation.id, Message.role == "assistant")
+        .order_by(Message.id.desc())
+        .limit(6)
+        .all()
+    )
+    return any("新开" in content and stack_name in content for (content,) in recent)
+
+
+def other_stack_hint(
+    session: Session, conversation: Conversation, text: str
+) -> str | None:
+    stack = mentioned_other_stack(session, conversation, text)
+    if stack is None or _asked_new_conversation(session, conversation, stack.name):
+        return None
+    current = session.get(TechStack, conversation.tech_stack_id)
+    current_name = current.name if current else "当前技术栈"
+    return (
+        f"补充：学习者提到了其他技术栈「{stack.name}」，而这段对话只针对「{current_name}」的资料。"
+        f"回答完本轮问题后，用一句话询问学习者是否要在「{stack.name}」下新开一段对话，"
+        f"不要展开「{stack.name}」的具体内容。"
+    )
+
+
+def scope_other_stack_note(
+    session: Session, conversation: Conversation, text: str
+) -> str:
+    stack = mentioned_other_stack(session, conversation, text)
+    if stack is None or _asked_new_conversation(session, conversation, stack.name):
+        return ""
+    return f"\n\n你提到了「{stack.name}」，要不要在「{stack.name}」下新开一段对话？"
+
+
 def qa_messages(
     session: Session,
     conversation: Conversation,
@@ -430,6 +492,10 @@ def qa_messages(
     chunks = _retrieve(session, conversation, user_id, retriever, question_text)
     summary = ensure_summary(session, conversation)
     history = recent_history(session, conversation.id)
+    task = QA_TASK.format(question=question_text)
+    hint = other_stack_hint(session, conversation, question_text)
+    if hint:
+        task = f"{task}\n\n{hint}"
     return build_messages(
-        document_block(chunks), QA_TASK.format(question=question_text), history, summary
+        document_block(chunks), task, history, summary
     )
