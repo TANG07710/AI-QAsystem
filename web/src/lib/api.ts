@@ -262,6 +262,8 @@ export const api = {
     request<void>(`/api/job-types/${id}/tech-stacks/${stackId}`, { method: "DELETE" }),
 
   listStacks: () => request<TechStack[]>("/api/tech-stacks"),
+  getStackJobTypes: (stackId: number) =>
+    request<JobType[]>(`/api/tech-stacks/${stackId}/job-types`),
   createStack: (name: string) => request<TechStack>("/api/tech-stacks", json({ name })),
 
   listMaterials: (stackId: number) => request<Material[]>(`/api/tech-stacks/${stackId}/materials`),

@@ -9,11 +9,12 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.db import get_db
 from app.deps import get_current_user
-from app.models import Chapter, Chunk, Material, TechStack, User
+from app.models import Chapter, Chunk, JobType, JobTypeTechStack, Material, TechStack, User
 from app.schemas import (
     BlockOut,
     ChapterOut,
     ChaptersUpdate,
+    JobTypeOut,
     MaterialOut,
     MaterialStatusUpdate,
     MaterialUrlCreate,
@@ -134,6 +135,22 @@ def add_url(
     session.commit()
     background.add_task(run_ingest, material.id, "propose")
     return material
+
+
+@router.get("/tech-stacks/{stack_id}/job-types", response_model=list[JobTypeOut])
+def list_stack_job_types(
+    stack_id: int,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+) -> list[JobType]:
+    stack = _owned_stack(session, user, stack_id)
+    return (
+        session.query(JobType)
+        .join(JobTypeTechStack, JobTypeTechStack.job_type_id == JobType.id)
+        .filter(JobTypeTechStack.tech_stack_id == stack.id, JobType.user_id == user.id)
+        .order_by(JobType.id)
+        .all()
+    )
 
 
 @router.get("/tech-stacks/{stack_id}/materials", response_model=list[MaterialOut])

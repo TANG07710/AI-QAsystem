@@ -101,10 +101,13 @@ def main() -> None:
         f"/api/job-types/{job_type['id']}/tech-stacks", json={"name": "Go"}
     ).json()
     cards = client.get("/api/job-types").json()
+    member_of = client.get(f"/api/tech-stacks/{stack['id']}/job-types").json()
     record(
         "工种与技术栈",
-        cards[0]["stack_count"] == 1,
-        f"{job_type['name']} → {stack['name']}，工作栏 {cards[0]['stack_count']} 个技术栈",
+        cards[0]["stack_count"] == 1
+        and [item["id"] for item in member_of] == [job_type["id"]],
+        f"{job_type['name']} → {stack['name']}，工作栏 {cards[0]['stack_count']} 个技术栈，"
+        f"反向查询到 {len(member_of)} 个工种",
     )
 
     path = Path(work_dir) / "go-core.md"

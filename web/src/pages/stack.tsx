@@ -8,10 +8,12 @@ import {
   Link2,
   Loader2,
   MessageSquare,
+  Plus,
   RefreshCw,
   Scissors,
   Sparkles,
   Trash2,
+  X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
@@ -25,6 +27,8 @@ import {
   type ChapterEdit,
   type ChapterProgress,
   type Evaluation,
+  type JobType,
+  type JobTypeCard,
   type Material,
   type MaterialAnalysis,
   type StackProgress,
@@ -248,20 +252,27 @@ export function StackPage() {
   const [evaluation, setEvaluation] = useState<Evaluation | null>(null);
   const [evaluations, setEvaluations] = useState<Evaluation[]>([]);
   const [evaluating, setEvaluating] = useState<number | "stack" | null>(null);
+  const [jobTypes, setJobTypes] = useState<JobType[]>([]);
+  const [jobTypeChoices, setJobTypeChoices] = useState<JobTypeCard[]>([]);
+  const [joinTarget, setJoinTarget] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const [stacks, materialList, progressData, evalList] = await Promise.all([
+      const [stacks, materialList, progressData, evalList, linked, jobTypeCards] = await Promise.all([
         api.listStacks(),
         api.listMaterials(id),
         api.getProgress(id),
         api.listEvaluations(id),
+        api.getStackJobTypes(id),
+        api.listJobTypes(),
       ]);
       setStack(stacks.find((item) => item.id === id) ?? null);
       setMaterials(materialList);
       setProgress(progressData);
       setEvaluations(evalList);
+      setJobTypes(linked);
+      setJobTypeChoices(jobTypeCards.filter((card) => !linked.some((jt) => jt.id === card.id)));
       const pending = materialList.filter((item) => item.status === "awaiting_confirm");
       const chapterLists = await Promise.all(pending.map((item) => api.listChapters(item.id)));
       const next: Record<number, ChapterEdit[]> = {};
@@ -350,6 +361,26 @@ export function StackPage() {
     navigate(`/conversations/${conversation.id}`);
   }
 
+  async function joinJobType() {
+    if (!joinTarget || !stack) return;
+    try {
+      await api.addStackToJobType(Number(joinTarget), stack.name);
+      setJoinTarget("");
+      await load();
+    } catch (exc) {
+      setError(exc instanceof Error ? exc.message : "添加失败");
+    }
+  }
+
+  async function leaveJobType(jobTypeId: number) {
+    try {
+      await api.removeStackFromJobType(jobTypeId, id);
+      await load();
+    } catch (exc) {
+      setError(exc instanceof Error ? exc.message : "移除失败");
+    }
+  }
+
   async function evaluate(chapterId?: number) {
     setEvaluating(chapterId ?? "stack");
     try {
@@ -407,6 +438,60 @@ export function StackPage() {
 
       {progress && progress.total_chapters > 0 ? <Progress value={progress.progress} /> : null}
       {error ? <p className="text-sm text-rose-600">{error}</p> : null}
+
+      <Card className="flex flex-wrap items-center gap-2 py-3">
+        <span className="text-xs font-medium text-slate-500">所属工种</span>
+        {jobTypes.length === 0 ? (
+          <span className="text-xs text-slate-400">还没有加入任何工种</span>
+        ) : (
+          jobTypes.map((jobType) => (
+            <span
+              key={jobType.id}
+              className="inline-flex items-center gap-1 rounded-full bg-slate-100 py-1 pr-1 pl-2.5 text-xs font-medium text-slate-700"
+            >
+              <Link to={`/job-types/${jobType.id}`} className="hover:underline">
+                {jobType.name}
+              </Link>
+              <button
+                className="rounded-full p-0.5 text-slate-400 hover:bg-slate-200 hover:text-rose-600"
+                aria-label={`从${jobType.name}移除`}
+                onClick={() => void leaveJobType(jobType.id)}
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          ))
+        )}
+        {jobTypeChoices.length > 0 ? (
+          <div className="ml-auto flex items-center gap-2">
+            <select
+              className="rounded-md border border-slate-200 px-2 py-1 text-xs"
+              value={joinTarget}
+              onChange={(event) => setJoinTarget(event.target.value)}
+            >
+              <option value="">添加到…</option>
+              {jobTypeChoices.map((jobType) => (
+                <option key={jobType.id} value={jobType.id}>
+                  {jobType.name}
+                </option>
+              ))}
+            </select>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={!joinTarget}
+              onClick={() => void joinJobType()}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              添加
+            </Button>
+          </div>
+        ) : (
+          <Link to="/" className="ml-auto text-xs text-slate-500 hover:underline">
+            去学习方向新建工种
+          </Link>
+        )}
+      </Card>
 
       <section className="space-y-3">
         <h2 className="text-base font-semibold">资料</h2>
