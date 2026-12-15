@@ -96,6 +96,7 @@ export function ConversationPage() {
   }
 
   const current: QuestionDetail | null = detail?.questions.at(-1) ?? null;
+  const previous: QuestionDetail[] = detail?.questions.slice(0, -1) ?? [];
   const currentAnswer: Answer | null = current?.answers.at(-1) ?? null;
   const unlockMessages: Message[] =
     detail?.messages.filter((message) => message.kind === "unlock" && message.question_id === current?.id) ??
@@ -415,6 +416,67 @@ export function ConversationPage() {
             ) : null}
           </div>
         </Card>
+      ) : null}
+
+      {!scoping && previous.length > 0 ? (
+        <section className="space-y-3">
+          <h2 className="text-base font-semibold">此前作答（{previous.length} 题）</h2>
+          {previous.map((question, index) => {
+            const answer = question.answers.at(-1) ?? null;
+            return (
+              <details key={question.id} className="rounded-xl bg-white ring-1 ring-slate-200">
+                <summary className="flex cursor-pointer items-center gap-2 px-4 py-3 text-sm">
+                  <span className="shrink-0 text-xs text-slate-400">第 {index + 1} 题</span>
+                  <span className="min-w-0 flex-1 truncate font-medium">{question.stem}</span>
+                  {answer?.verdict ? (
+                    <Badge tone={VERDICT_TONES[answer.verdict] ?? "neutral"}>{answer.verdict}</Badge>
+                  ) : question.skipped ? (
+                    <Badge tone="warning">已跳过</Badge>
+                  ) : null}
+                </summary>
+                <div className="space-y-2 border-t border-slate-100 px-4 py-3 text-sm">
+                  <p className="text-xs text-slate-500">
+                    {question.chapter_title ? `章节：${question.chapter_title} · ` : ""}
+                    {question.difficulty} · 考察点：{question.points.join("；")}
+                  </p>
+                  {answer ? (
+                    <>
+                      <p className="text-slate-700">你的作答：{answer.content}</p>
+                      {answer.comment ? <p className="text-slate-700">{answer.comment}</p> : null}
+                      {answer.reference_answer ? (
+                        <p className="text-slate-600">参考答案：{answer.reference_answer}</p>
+                      ) : null}
+                      {answer.citation_sources.length > 0 ? (
+                        <details className="text-xs">
+                          <summary className="cursor-pointer text-slate-500">
+                            引用 {answer.citation_sources.length} 处原文
+                          </summary>
+                          <div className="mt-2 space-y-2">
+                            {answer.citation_sources.map((source) => (
+                              <div
+                                key={source.label}
+                                className="rounded-lg bg-slate-50 p-2 ring-1 ring-slate-200"
+                              >
+                                <p className="text-slate-500">
+                                  {source.material_title}
+                                  {source.page ? ` · 第 ${source.page} 页` : ""}
+                                  {source.heading_path ? ` · ${source.heading_path}` : ""}
+                                </p>
+                                <p className="mt-1 whitespace-pre-wrap text-slate-700">{source.text}</p>
+                              </div>
+                            ))}
+                          </div>
+                        </details>
+                      ) : null}
+                    </>
+                  ) : (
+                    <p className="text-slate-500">这题没有作答，已跳过。</p>
+                  )}
+                </div>
+              </details>
+            );
+          })}
+        </section>
       ) : null}
 
       {!scoping && mode === "答疑" ? (

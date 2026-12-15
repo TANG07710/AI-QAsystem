@@ -7,6 +7,7 @@ export function RecordsPage() {
   const [stacks, setStacks] = useState<TechStack[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [evaluations, setEvaluations] = useState<Evaluation[]>([]);
+  const [chapterTitles, setChapterTitles] = useState<Record<number, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -17,11 +18,27 @@ export function RecordsPage() {
           api.listStacks(),
           api.listConversations(),
         ]);
-        const perStack = await Promise.all(stackList.map((stack) => api.listEvaluations(stack.id)));
+        // 章节级评估只存了 chapter_id，用进度接口补章节名。
+        const perStack = await Promise.all(
+          stackList.map(async (stack) => {
+            const items = await api.listEvaluations(stack.id);
+            const chapters = items.some((item) => item.scope === "chapter")
+              ? (await api.getProgress(stack.id)).chapters
+              : [];
+            return { items, chapters };
+          }),
+        );
         setStacks(stackList);
         setConversations(conversationList);
+        setChapterTitles(
+          Object.fromEntries(
+            perStack.flatMap(({ chapters }) => chapters.map((chapter) => [chapter.id, chapter.title])),
+          ),
+        );
         setEvaluations(
-          perStack.flat().sort((left, right) => right.created_at.localeCompare(left.created_at)),
+          perStack
+            .flatMap(({ items }) => items)
+            .sort((left, right) => right.created_at.localeCompare(left.created_at)),
         );
         setError(null);
       } catch (exc) {
@@ -80,7 +97,9 @@ export function RecordsPage() {
                 <span className="text-base font-semibold text-sky-700">{evaluation.label}</span>
                 <span className="flex-1 text-sm text-slate-500">
                   {stackName(evaluation.tech_stack_id)} ·{" "}
-                  {evaluation.scope === "chapter" ? `章节 ${evaluation.chapter_id}` : "技术栈级"}
+                  {evaluation.scope === "chapter"
+                    ? `章节：${chapterTitles[evaluation.chapter_id ?? -1] ?? `#${evaluation.chapter_id}`}`
+                    : "技术栈级"}
                 </span>
                 <span className="text-xs text-slate-400">
                   {new Date(evaluation.created_at).toLocaleString("zh-CN")}
