@@ -330,10 +330,10 @@ def main() -> None:
     evaluation = stream(f"/api/tech-stacks/{stack['id']}/evaluations")["evaluation"]
     record(
         "评估",
-        0 <= evaluation["total"] <= 100,
-        f"{evaluation['total']} 分，" + " / ".join(
-            f"{item['name']} {item['score']}" for item in evaluation["dimensions"]
-        ),
+        0 <= evaluation["total"] <= 100 and bool(evaluation.get("label")),
+        f"结论「{evaluation['label']}」（内部总分 {evaluation['total']}，"
+        + " / ".join(f"{item['name']} {item['score']}" for item in evaluation["dimensions"])
+        + "）",
     )
 
     target = next(chapter for chapter in progress["chapters"] if chapter["answered"] > 0)
@@ -344,7 +344,7 @@ def main() -> None:
         "章节评估",
         chapter_evaluation["scope"] == "chapter"
         and chapter_evaluation["chapter_id"] == target["id"],
-        f"{target['title']}｜总分 {chapter_evaluation['total']}｜"
+        f"{target['title']}｜结论「{chapter_evaluation['label']}」｜"
         f"scope={chapter_evaluation['scope']} chapter_id={chapter_evaluation['chapter_id']}",
     )
 

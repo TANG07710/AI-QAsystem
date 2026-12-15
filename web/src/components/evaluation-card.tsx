@@ -15,19 +15,7 @@ export function EvaluationCard({
         <h2 className="text-base font-semibold">
           {evaluation.scope === "chapter" ? "章节评估" : "学习评估"}
         </h2>
-        <span className="text-3xl font-semibold">{evaluation.total}</span>
-        <span className="text-sm text-slate-500">分</span>
-      </div>
-      <div className="grid grid-cols-2 gap-3">
-        {evaluation.dimensions.map((dimension) => (
-          <div key={dimension.key} className="rounded-lg bg-slate-50 p-3">
-            <p className="text-xs text-slate-500">
-              {dimension.name}（{dimension.weight}%）
-            </p>
-            <p className="text-lg font-semibold">{dimension.score}</p>
-            <p className="text-xs text-slate-500">{dimension.note}</p>
-          </div>
-        ))}
+        <span className="text-2xl font-semibold text-sky-700">{evaluation.label}</span>
       </div>
       {evaluation.advice.weak_points ? (
         <p className="text-sm text-slate-700">薄弱点：{evaluation.advice.weak_points}</p>
@@ -51,7 +39,7 @@ export function EvaluationCard({
       ) : null}
       <details className="text-sm">
         <summary className="cursor-pointer text-slate-500">
-          评分依据（{evaluation.evidence.length} 题）
+          作答回顾（{evaluation.evidence.length} 题）
         </summary>
         <div className="mt-2 space-y-2">
           {evaluation.evidence.map((item) => (

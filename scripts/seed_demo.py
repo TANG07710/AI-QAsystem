@@ -319,9 +319,9 @@ def main() -> None:
 
     _, final = stream(client, f"/api/tech-stacks/{stacks['Go']['id']}/evaluations")
     evaluation = final["evaluation"]
-    print(f"\n[评估] {evaluation['total']} 分")
+    print(f"\n[评估] {evaluation['label']}")
     for dimension in evaluation["dimensions"]:
-        print(f"  {dimension['name']}（{dimension['weight']}%）{dimension['score']}：{dimension['note'][:60]}")
+        print(f"  {dimension['name']}：{dimension['note'][:60]}")
 
     progress = client.get(f"/api/tech-stacks/{stacks['Go']['id']}/progress").json()
     print(

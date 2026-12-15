@@ -187,6 +187,7 @@ export interface Evaluation {
   scope: string;
   chapter_id: number | null;
   total: number;
+  label: string;
   dimensions: Dimension[];
   evidence: Evidence[];
   advice: {

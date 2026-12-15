@@ -689,8 +689,7 @@ export function StackPage() {
             {evaluations.map((item) => (
               <Card key={item.id} className="space-y-2">
                 <div className="flex items-center gap-3">
-                  <span className="text-xl font-semibold">{item.total}</span>
-                  <span className="text-sm text-slate-500">分</span>
+                  <span className="text-base font-semibold text-sky-700">{item.label}</span>
                   <span className="flex-1 text-xs text-slate-500">
                     {item.scope === "chapter"
                       ? chapterTitles[item.chapter_id ?? 0] ?? `章节 ${item.chapter_id}`
@@ -699,14 +698,6 @@ export function StackPage() {
                   <span className="text-xs text-slate-400">
                     {new Date(item.created_at).toLocaleString("zh-CN")}
                   </span>
-                </div>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  {item.dimensions.map((dimension) => (
-                    <div key={dimension.key} className="rounded-lg bg-slate-50 p-2">
-                      <p className="text-xs text-slate-500">{dimension.name}</p>
-                      <p className="text-base font-semibold">{dimension.score}</p>
-                    </div>
-                  ))}
                 </div>
               </Card>
             ))}

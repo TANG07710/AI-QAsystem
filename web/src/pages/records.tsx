@@ -77,8 +77,7 @@ export function RecordsPage() {
           evaluations.map((evaluation) => (
             <Card key={evaluation.id} className="space-y-3">
               <div className="flex items-center gap-3">
-                <span className="text-2xl font-semibold">{evaluation.total}</span>
-                <span className="text-sm text-slate-500">分</span>
+                <span className="text-base font-semibold text-sky-700">{evaluation.label}</span>
                 <span className="flex-1 text-sm text-slate-500">
                   {stackName(evaluation.tech_stack_id)} ·{" "}
                   {evaluation.scope === "chapter" ? `章节 ${evaluation.chapter_id}` : "技术栈级"}
@@ -86,14 +85,6 @@ export function RecordsPage() {
                 <span className="text-xs text-slate-400">
                   {new Date(evaluation.created_at).toLocaleString("zh-CN")}
                 </span>
-              </div>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {evaluation.dimensions.map((dimension) => (
-                  <div key={dimension.key} className="rounded-lg bg-slate-50 p-2">
-                    <p className="text-xs text-slate-500">{dimension.name}</p>
-                    <p className="text-base font-semibold">{dimension.score}</p>
-                  </div>
-                ))}
               </div>
               {evaluation.advice.weak_points ? (
                 <p className="text-sm text-slate-700">薄弱点：{evaluation.advice.weak_points}</p>

@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from sqlalchemy.orm import Session
 
 from app.models import Chapter, Evaluation, Question
+from app.schemas import evaluation_label
 from app.services import llm
 from app.services.progress import confirmed_chapters, first_answers
 from app.services.prompts import EVALUATION_TASK, build_messages
@@ -207,6 +208,7 @@ def evaluate_events(
             "scope": evaluation.scope,
             "chapter_id": evaluation.chapter_id,
             "total": evaluation.total,
+            "label": evaluation_label(evaluation.total),
             "dimensions": evaluation.dimensions,
             "evidence": evaluation.evidence,
             "advice": evaluation.advice,

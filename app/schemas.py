@@ -1,7 +1,20 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+# 对外只给口头结论，不展示分数；分档仍用内部总分计算。
+EVALUATION_LABELS = (
+    (90, "完美掌握"),
+    (75, "掌握扎实"),
+    (60, "基本掌握"),
+    (40, "有待提高"),
+    (0, "刚刚起步"),
+)
+
+
+def evaluation_label(total: int) -> str:
+    return next(label for floor, label in EVALUATION_LABELS if total >= floor)
 
 
 class TechStackCreate(BaseModel):
@@ -238,7 +251,13 @@ class EvaluationOut(BaseModel):
     scope: str
     chapter_id: int | None
     total: int
+    label: str = ""
     dimensions: list[dict]
     evidence: list[dict]
     advice: dict
     created_at: datetime
+
+    @model_validator(mode="after")
+    def _fill_label(self) -> "EvaluationOut":
+        self.label = evaluation_label(self.total)
+        return self
