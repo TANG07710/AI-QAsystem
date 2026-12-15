@@ -1,7 +1,4 @@
-from pathlib import Path
-
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -11,29 +8,15 @@ from app.deps import get_current_user
 from app.models import TechStack, User
 from app.schemas import SearchHit, TechStackCreate, TechStackOut
 from app.services.embedder import get_embedder
+from app.services.icons import icon_response, remove_icon_files, save_icon
 from app.services.retriever import Retriever
 from app.services.vectorstore import get_vector_store
 
 router = APIRouter(prefix="/api/tech-stacks", tags=["tech-stacks"])
 
-ICON_SUFFIXES = {
-    ".svg": "image/svg+xml",
-    ".png": "image/png",
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".webp": "image/webp",
-}
-MAX_ICON_BYTES = 200 * 1024
 
-
-def _icon_files(stack_id: int) -> list[Path]:
-    folder = settings.data_dir / "icons"
-    return [path for suffix in ICON_SUFFIXES if (path := folder / f"{stack_id}{suffix}").exists()]
-
-
-def _remove_icon_files(stack_id: int) -> None:
-    for path in _icon_files(stack_id):
-        path.unlink(missing_ok=True)
+def _icon_key(stack_id: int) -> str:
+    return str(stack_id)
 
 
 def _owned_stack(session: Session, user: User, stack_id: int) -> TechStack:
@@ -83,18 +66,7 @@ async def upload_icon(
     session: Session = Depends(get_db),
 ) -> TechStack:
     stack = _owned_stack(session, user, stack_id)
-    suffix = Path(file.filename or "").suffix.lower()
-    if suffix not in ICON_SUFFIXES:
-        raise HTTPException(status_code=400, detail="图标只支持 SVG / PNG / JPG / WebP")
-    content = await file.read(MAX_ICON_BYTES + 1)
-    if len(content) > MAX_ICON_BYTES:
-        raise HTTPException(status_code=413, detail="图标不能超过 200KB")
-    if suffix == ".svg" and b"<svg" not in content[:4096].lower():
-        raise HTTPException(status_code=400, detail="不是有效的 SVG 文件")
-    folder = settings.data_dir / "icons"
-    folder.mkdir(parents=True, exist_ok=True)
-    _remove_icon_files(stack.id)
-    (folder / f"{stack.id}{suffix}").write_bytes(content)
+    await save_icon(file, _icon_key(stack.id))
     stack.icon = f"/api/tech-stacks/{stack.id}/icon"
     session.commit()
     return stack
@@ -107,7 +79,7 @@ def clear_icon(
     session: Session = Depends(get_db),
 ) -> TechStack:
     stack = _owned_stack(session, user, stack_id)
-    _remove_icon_files(stack.id)
+    remove_icon_files(_icon_key(stack.id))
     stack.icon = None
     session.commit()
     return stack
@@ -118,15 +90,9 @@ def get_icon(
     stack_id: int,
     user: User = Depends(get_current_user),
     session: Session = Depends(get_db),
-) -> FileResponse:
+):
     stack = _owned_stack(session, user, stack_id)
-    files = _icon_files(stack.id) if stack.icon else []
-    if not files:
-        raise HTTPException(status_code=404, detail="没有自定义图标")
-    suffix = files[0].suffix
-    return FileResponse(
-        files[0], media_type=ICON_SUFFIXES[suffix], headers={"Cache-Control": "private, max-age=0"}
-    )
+    return icon_response(_icon_key(stack.id), stack.icon)
 
 
 @router.get("/{stack_id}/search", response_model=list[SearchHit])

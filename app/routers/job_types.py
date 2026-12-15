@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
+from fastapi.responses import FileResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -15,6 +16,7 @@ from app.schemas import (
     TechStackCreate,
     TechStackOut,
 )
+from app.services.icons import icon_response, remove_icon_files, save_icon
 from app.templates import JOB_TYPE_TEMPLATES, find_template
 
 router = APIRouter(prefix="/api", tags=["job-types"])
@@ -121,6 +123,7 @@ def create_job_type(
         name=name,
         description=payload.description,
         template_key=payload.template_key,
+        icon=f"/icons/jobs/{template['key']}.svg" if template else None,
         order_index=order_index,
     )
     session.add(job_type)
@@ -157,9 +160,55 @@ def remove_job_type(
 ) -> Response:
     job_type = _owned_job_type(session, user, job_type_id)
     session.query(JobTypeTechStack).filter(JobTypeTechStack.job_type_id == job_type.id).delete()
+    remove_icon_files(_icon_key(job_type.id))
     session.delete(job_type)
     session.commit()
     return Response(status_code=204)
+
+
+def _icon_key(job_type_id: int) -> str:
+    return f"job-{job_type_id}"
+
+
+def _template_icon(key: str | None) -> str | None:
+    return f"/icons/jobs/{key}.svg" if key else None
+
+
+@router.post("/job-types/{job_type_id}/icon", response_model=JobTypeOut)
+async def upload_job_icon(
+    job_type_id: int,
+    file: UploadFile = File(),
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+) -> JobType:
+    job_type = _owned_job_type(session, user, job_type_id)
+    await save_icon(file, _icon_key(job_type.id))
+    job_type.icon = f"/api/job-types/{job_type.id}/icon"
+    session.commit()
+    return job_type
+
+
+@router.delete("/job-types/{job_type_id}/icon", response_model=JobTypeOut)
+def clear_job_icon(
+    job_type_id: int,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+) -> JobType:
+    job_type = _owned_job_type(session, user, job_type_id)
+    remove_icon_files(_icon_key(job_type.id))
+    job_type.icon = _template_icon(job_type.template_key)
+    session.commit()
+    return job_type
+
+
+@router.get("/job-types/{job_type_id}/icon")
+def get_job_icon(
+    job_type_id: int,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+):
+    job_type = _owned_job_type(session, user, job_type_id)
+    return icon_response(_icon_key(job_type.id), job_type.icon)
 
 
 @router.post("/job-types/{job_type_id}/tech-stacks", response_model=TechStackOut, status_code=201)

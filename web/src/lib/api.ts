@@ -261,6 +261,13 @@ export const api = {
     request<TechStack>(`/api/job-types/${id}/tech-stacks`, json({ name })),
   removeStackFromJobType: (id: number, stackId: number) =>
     request<void>(`/api/job-types/${id}/tech-stacks/${stackId}`, { method: "DELETE" }),
+  uploadJobTypeIcon: (id: number, file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<JobType>(`/api/job-types/${id}/icon`, { method: "POST", body: form });
+  },
+  clearJobTypeIcon: (id: number) =>
+    request<JobType>(`/api/job-types/${id}/icon`, { method: "DELETE" }),
 
   listStacks: () => request<TechStack[]>("/api/tech-stacks"),
   uploadIcon: (stackId: number, file: File) => {

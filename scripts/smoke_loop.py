@@ -114,6 +114,27 @@ def main() -> None:
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8">'
         '<rect width="8" height="8" fill="#0ea5e9"/></svg>'
     )
+    job_uploaded = client.post(
+        f"/api/job-types/{job_type['id']}/icon",
+        files={"file": ("icon.svg", icon_svg.encode(), "image/svg+xml")},
+    ).json()
+    job_fetched = client.get(f"/api/job-types/{job_type['id']}/icon")
+    job_rejected = client.post(
+        f"/api/job-types/{job_type['id']}/icon",
+        files={"file": ("icon.txt", b"not an icon", "text/plain")},
+    )
+    job_cleared = client.delete(f"/api/job-types/{job_type['id']}/icon").json()
+    record(
+        "工种图标",
+        job_type["icon"] == "/icons/jobs/backend.svg"
+        and job_uploaded["icon"] == f"/api/job-types/{job_type['id']}/icon"
+        and job_fetched.status_code == 200
+        and job_fetched.text == icon_svg
+        and job_rejected.status_code == 400
+        and job_cleared["icon"] == "/icons/jobs/backend.svg",
+        "模板自带 /icons/jobs/backend.svg；上传后指向接口、取回一致，txt 被拒，恢复默认回到模板图标",
+    )
+
     uploaded = client.post(
         f"/api/tech-stacks/{stack['id']}/icon",
         files={"file": ("icon.svg", icon_svg.encode(), "image/svg+xml")},

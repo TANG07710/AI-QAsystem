@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { TechIcon } from "../components/tech-icon";
 import { Card, EmptyState, Progress } from "../components/ui";
@@ -8,6 +8,7 @@ import { api, type JobTypeDetail, type StackProgress } from "../lib/api";
 export function JobTypePage() {
   const { jobTypeId } = useParams();
   const id = Number(jobTypeId);
+  const iconInput = useRef<HTMLInputElement>(null);
   const [detail, setDetail] = useState<JobTypeDetail | null>(null);
   const [progress, setProgress] = useState<Record<number, StackProgress>>({});
   const [error, setError] = useState<string | null>(null);
@@ -30,6 +31,28 @@ export function JobTypePage() {
     void load();
   }, [load]);
 
+  async function changeIcon(file: File) {
+    try {
+      const jobType = await api.uploadJobTypeIcon(id, file);
+      setDetail((prev) => (prev ? { ...prev, job_type: jobType } : prev));
+      setError(null);
+    } catch (exc) {
+      setError(exc instanceof Error ? exc.message : "图标上传失败");
+    } finally {
+      if (iconInput.current) iconInput.current.value = "";
+    }
+  }
+
+  async function resetIcon() {
+    try {
+      const jobType = await api.clearJobTypeIcon(id);
+      setDetail((prev) => (prev ? { ...prev, job_type: jobType } : prev));
+      setError(null);
+    } catch (exc) {
+      setError(exc instanceof Error ? exc.message : "恢复默认图标失败");
+    }
+  }
+
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <Link to="/" className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-900">
@@ -38,7 +61,37 @@ export function JobTypePage() {
       </Link>
 
       <header className="flex items-center gap-3">
-        {detail ? <TechIcon name={detail.job_type.name} icon={detail.job_type.icon} /> : null}
+        {detail ? (
+          <div className="flex flex-col items-center gap-1">
+            <TechIcon name={detail.job_type.name} icon={detail.job_type.icon} />
+            <div className="flex items-center gap-1.5">
+              <button
+                className="text-[10px] text-slate-400 hover:text-slate-700"
+                onClick={() => iconInput.current?.click()}
+              >
+                换图标
+              </button>
+              {detail.job_type.icon ? (
+                <button
+                  className="text-[10px] text-slate-400 hover:text-slate-700"
+                  onClick={() => void resetIcon()}
+                >
+                  默认
+                </button>
+              ) : null}
+            </div>
+            <input
+              ref={iconInput}
+              type="file"
+              accept=".svg,.png,.jpg,.jpeg,.webp"
+              className="hidden"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) void changeIcon(file);
+              }}
+            />
+          </div>
+        ) : null}
         <div>
           <h1 className="text-xl font-semibold">{detail?.job_type.name ?? "工种"}</h1>
           <p className="text-sm text-slate-500">
