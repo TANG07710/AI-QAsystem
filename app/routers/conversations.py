@@ -67,7 +67,7 @@ def _sse(source: Callable[[], Iterator[dict]]) -> StreamingResponse:
         try:
             for event in source():
                 yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
-        except (ValueError, llm.ModelFormatError) as exc:
+        except (ValueError, llm.ModelFormatError, llm.ModelUnavailableError) as exc:
             yield f"data: {json.dumps({'error': str(exc)}, ensure_ascii=False)}\n\n"
 
     return StreamingResponse(generate(), media_type="text/event-stream")

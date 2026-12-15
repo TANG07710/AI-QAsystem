@@ -1,6 +1,6 @@
 """完整闭环验证：登录 → 工种/技术栈 → 上传 → 分析 → 章节编辑 → 索引 → 检索 →
 链接抓取 → 对话（范围确认 / 出题 / 评阅 / 三级解锁 / 换一题 / 太难 / 跳过 / 答疑）→
-进度 → 评估 → 学习记录 → 删除资料。
+进度 → 评估 → 学习记录 → 资料失效与恢复 → 删除资料。
 
 用独立 DATA_DIR 跑，不动演示数据。需要 8080 模型服务与公网。
 用法：./.venv/bin/python scripts/smoke_loop.py
@@ -233,6 +233,7 @@ def main() -> None:
     skipped = [item["skipped"] for item in detail["questions"]]
     record("跳过", skipped[-1] is True, f"共 {len(skipped)} 题，末题已标记跳过")
 
+    before_qa = sum(len(item["answers"]) for item in detail["questions"])
     answer_text = ""
     with client.stream(
         "POST",
@@ -263,6 +264,33 @@ def main() -> None:
         f"追问里的「它」被解析成上一轮的无缓冲 channel，回答 {len(followup)} 字",
     )
 
+    uncovered = ""
+    with client.stream(
+        "POST",
+        f"/api/conversations/{cid}/messages",
+        json={"content": "Python 的 GIL 是什么？"},
+    ) as response:
+        for line in response.iter_lines():
+            if line.startswith("data: "):
+                event = json.loads(line[6:])
+                if "delta" in event:
+                    uncovered += event["delta"]
+    record(
+        "资料未覆盖标注",
+        uncovered.startswith("【资料未覆盖】"),
+        f"{'已标注' if uncovered.startswith('【资料未覆盖】') else '未标注，正文开头：' + uncovered[:80]}",
+    )
+
+    after_qa = sum(
+        len(item["answers"])
+        for item in client.get(f"/api/conversations/{cid}").json()["questions"]
+    )
+    record(
+        "答疑不计分",
+        after_qa == before_qa,
+        f"3 轮答疑后作答条数仍为 {after_qa}（答疑前 {before_qa}）",
+    )
+
     answered = sum(1 for item in detail["questions"] if item["answers"])
     progress = client.get(f"/api/tech-stacks/{stack['id']}/progress").json()
     record(
@@ -281,6 +309,41 @@ def main() -> None:
         ),
     )
 
+    target = next(chapter for chapter in progress["chapters"] if chapter["answered"] > 0)
+    chapter_evaluation = stream(
+        f"/api/tech-stacks/{stack['id']}/evaluations?chapter_id={target['id']}"
+    )["evaluation"]
+    record(
+        "章节评估",
+        chapter_evaluation["scope"] == "chapter"
+        and chapter_evaluation["chapter_id"] == target["id"],
+        f"{target['title']}｜总分 {chapter_evaluation['total']}｜"
+        f"scope={chapter_evaluation['scope']} chapter_id={chapter_evaluation['chapter_id']}",
+    )
+
+    crossed = client.post(
+        f"/api/tech-stacks/{stack['id']}/evaluations", params={"chapter_id": 9999}
+    )
+    record(
+        "跨技术栈校验",
+        crossed.status_code == 404,
+        f"不存在的章节 HTTP {crossed.status_code}",
+    )
+
+    idle = next((chapter for chapter in progress["chapters"] if chapter["answered"] == 0), None)
+    if idle is not None:
+        with client.stream(
+            "POST",
+            f"/api/tech-stacks/{stack['id']}/evaluations",
+            params={"chapter_id": idle["id"]},
+        ) as response:
+            final = consume(response)
+        record(
+            "章节未作答提示",
+            "至少需要 1" in final.get("error", ""),
+            final.get("error", str(final)),
+        )
+
     records = client.get("/api/conversations").json()
     record("学习记录", len(records) == 1, f"回看 {len(records)} 段对话、{answered} 道已作答题")
 
@@ -292,6 +355,32 @@ def main() -> None:
         bool(first_question.get("chapter_title")) and bool(replayed_sources),
         f"第 1 题归属「{first_question.get('chapter_title')}」，历史作答仍能展开 {len(replayed_sources)} 处原文",
     )
+
+    client.patch(
+        f"/api/materials/{material['id']}", json={"status": "invalid"}
+    ).raise_for_status()
+    stale = client.get(f"/api/tech-stacks/{stack['id']}/progress").json()["total_chapters"]
+    with client.stream("POST", f"/api/conversations/{cid}/questions", json={}) as response:
+        blocked = consume(response)
+    record(
+        "资料失效标记",
+        stale == 0 and "没有可用的资料片段" in blocked.get("error", ""),
+        f"章节数 {progress['total_chapters']} → {stale}，进行中的对话出题被拦下："
+        f"{blocked.get('error', '未拦下')}",
+    )
+
+    illegal = client.patch(f"/api/materials/{linked['id']}", json={"status": "invalid"})
+    record(
+        "非法状态拦截",
+        illegal.status_code == 409,
+        f"未确认的资料标记失效 HTTP {illegal.status_code}",
+    )
+
+    client.patch(
+        f"/api/materials/{material['id']}", json={"status": "ready"}
+    ).raise_for_status()
+    restored = client.get(f"/api/tech-stacks/{stack['id']}/progress").json()["total_chapters"]
+    record("恢复资料", restored == progress["total_chapters"], f"章节数 {stale} → {restored}")
 
     before = progress["total_chapters"]
     client.delete(f"/api/materials/{material['id']}").raise_for_status()

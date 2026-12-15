@@ -9,7 +9,7 @@ from app.services.progress import confirmed_chapters, first_answers
 from app.services.prompts import EVALUATION_TASK, build_messages
 from app.services.qa import log_usage
 
-MIN_ANSWERS = 3
+MIN_ANSWERS = {"tech_stack": 3, "chapter": 1}
 MAX_WEAK_QUESTIONS = 5
 UNLOCK_DEPTH = {0: 1.0, 1: 0.75, 2: 0.5, 3: 0.25}
 VERDICT_ORDER = {"有误": 0, "部分正确": 1}
@@ -152,9 +152,10 @@ def evaluate_events(
     session: Session, user_id: int, tech_stack_id: int, chapter_id: int | None = None
 ) -> Iterator[dict]:
     stats = collect_stats(session, tech_stack_id, chapter_id)
-    if stats["answered"] < MIN_ANSWERS:
+    need = MIN_ANSWERS[stats["scope"]]
+    if stats["answered"] < need:
         raise ValueError(
-            f"再多聊几题再评估（当前已作答 {stats['answered']} 题，至少需要 {MIN_ANSWERS} 题）"
+            f"再多聊几题再评估（当前已作答 {stats['answered']} 题，至少需要 {need} 题）"
         )
     messages = build_messages(_evidence_document(stats), EVALUATION_TASK)
     data, usage = None, None

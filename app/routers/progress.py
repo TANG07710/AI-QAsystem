@@ -88,6 +88,10 @@ def create_evaluation(
     session: Session = Depends(get_db),
 ) -> StreamingResponse:
     _owned_stack(session, user, stack_id)
+    if chapter_id is not None:
+        chapter = session.get(Chapter, chapter_id)
+        if chapter is None or chapter.tech_stack_id != stack_id:
+            raise HTTPException(status_code=404, detail="章节不存在")
     user_id = user.id
 
     def source():

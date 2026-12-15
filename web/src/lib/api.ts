@@ -197,6 +197,19 @@ export interface Evaluation {
   created_at: string;
 }
 
+export interface Usage {
+  today: {
+    questions: number;
+    messages: number;
+    question_limit: number;
+    message_limit: number;
+  };
+  month: {
+    in_tokens: number;
+    out_tokens: number;
+  };
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, init);
   if (response.status === 401) {
@@ -263,6 +276,12 @@ export const api = {
   addUrl: (stackId: number, url: string) =>
     request<Material>(`/api/tech-stacks/${stackId}/materials/url`, json({ url })),
   getMaterial: (id: number) => request<Material>(`/api/materials/${id}`),
+  setMaterialStatus: (id: number, status: string) =>
+    request<Material>(`/api/materials/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status }),
+    }),
   listChapters: (materialId: number) => request<Chapter[]>(`/api/materials/${materialId}/chapters`),
   listBlocks: (materialId: number) => request<Block[]>(`/api/materials/${materialId}/blocks`),
   saveChapters: (materialId: number, chapters: ChapterEdit[]) =>
@@ -295,6 +314,16 @@ export const api = {
   listEvaluations: (stackId: number) =>
     request<Evaluation[]>(`/api/tech-stacks/${stackId}/evaluations`),
   getEvaluation: (id: number) => request<Evaluation>(`/api/evaluations/${id}`),
+  createEvaluation: async (stackId: number, chapterId?: number) => {
+    const query = chapterId === undefined ? "" : `?chapter_id=${chapterId}`;
+    const final = await streamEvents(
+      `/api/tech-stacks/${stackId}/evaluations${query}`,
+      undefined,
+      () => {},
+    );
+    return final.evaluation as Evaluation;
+  },
+  getUsage: () => request<Usage>("/api/usage"),
 };
 
 export type StreamEvent = Record<string, unknown>;

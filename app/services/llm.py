@@ -3,11 +3,22 @@ import re
 import time
 from collections.abc import Iterator
 
-from openai import OpenAI
+from openai import APIConnectionError, APITimeoutError, OpenAI
 
 from app.config import settings
 
-_client = OpenAI(base_url=settings.llm_base_url, api_key=settings.llm_api_key)
+# 本地模型可能卡住或重启，一次请求 60 秒没吐新 token 就判定超时，重试两次。
+# SDK 的 timeout 只认数字/元组/它自己 vendored 的 httpx2.Timeout，这里用 (connect, read, write, pool)。
+STREAM_READ_TIMEOUT_SECONDS = 60
+TIMEOUT_RETRIES = 2
+RETRY_DELAY_SECONDS = 1.0
+
+_client = OpenAI(
+    base_url=settings.llm_base_url,
+    api_key=settings.llm_api_key,
+    timeout=(5.0, STREAM_READ_TIMEOUT_SECONDS, 10.0, 5.0),
+    max_retries=0,
+)
 _JSON_BLOCK = re.compile(r"\{.*\}", re.S)
 
 
@@ -15,24 +26,39 @@ class ModelFormatError(RuntimeError):
     pass
 
 
+class ModelUnavailableError(RuntimeError):
+    """模型服务超时或连不上，重试后仍失败。"""
+
+
 def _stream(messages: list[dict], max_tokens: int, temperature: float = 0.0) -> Iterator[dict]:
     started = time.time()
     usage = {"model": settings.llm_model, "in_tokens": 0, "out_tokens": 0, "elapsed_ms": 0}
-    for chunk in _client.chat.completions.create(
-        model=settings.llm_model,
-        messages=messages,
-        max_tokens=max_tokens,
-        temperature=temperature,
-        stream=True,
-        stream_options={"include_usage": True},
-    ):
-        if chunk.usage is not None:
-            usage["in_tokens"] = chunk.usage.prompt_tokens
-            usage["out_tokens"] = chunk.usage.completion_tokens
-        if chunk.choices:
-            delta = chunk.choices[0].delta.content
-            if delta:
-                yield {"delta": delta}
+    for attempt in range(TIMEOUT_RETRIES + 1):
+        emitted = False
+        try:
+            for chunk in _client.chat.completions.create(
+                model=settings.llm_model,
+                messages=messages,
+                max_tokens=max_tokens,
+                temperature=temperature,
+                stream=True,
+                stream_options={"include_usage": True},
+            ):
+                if chunk.usage is not None:
+                    usage["in_tokens"] = chunk.usage.prompt_tokens
+                    usage["out_tokens"] = chunk.usage.completion_tokens
+                if chunk.choices:
+                    delta = chunk.choices[0].delta.content
+                    if delta:
+                        emitted = True
+                        yield {"delta": delta}
+        except (APITimeoutError, APIConnectionError) as exc:
+            # 已经吐给用户的片段收不回来，重试会重复输出，只能直接失败。
+            if emitted or attempt == TIMEOUT_RETRIES:
+                raise ModelUnavailableError("模型服务没有响应") from exc
+            time.sleep(RETRY_DELAY_SECONDS)
+            continue
+        break
     usage["elapsed_ms"] = int((time.time() - started) * 1000)
     yield {"usage": usage}
 

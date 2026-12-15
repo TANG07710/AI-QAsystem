@@ -15,6 +15,7 @@ from app.schemas import (
     ChapterOut,
     ChaptersUpdate,
     MaterialOut,
+    MaterialStatusUpdate,
     MaterialUrlCreate,
 )
 from app.services.ingest import parse_material
@@ -26,6 +27,7 @@ router = APIRouter(prefix="/api", tags=["materials"])
 
 ALLOWED_SUFFIXES = {".pdf", ".md", ".markdown", ".txt"}
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+MATERIAL_TRANSITIONS = {"ready": "invalid", "invalid": "ready"}
 
 # 单进程部署，内存计数足够；多进程部署要换成共享存储。
 _url_fetches: dict[int, list[float]] = defaultdict(list)
@@ -221,6 +223,24 @@ def update_chapters(
     session.add_all(chapters)
     session.commit()
     return chapters
+
+
+@router.patch("/materials/{material_id}", response_model=MaterialOut)
+def set_material_status(
+    material_id: int,
+    payload: MaterialStatusUpdate,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+) -> Material:
+    material = _owned_material(session, user, material_id)
+    if MATERIAL_TRANSITIONS.get(material.status) != payload.status:
+        raise HTTPException(
+            status_code=409,
+            detail=f"当前状态不可改为「{payload.status}」：{material.status}",
+        )
+    material.status = payload.status
+    session.commit()
+    return material
 
 
 @router.delete("/materials/{material_id}", status_code=204)

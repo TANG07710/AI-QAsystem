@@ -1,7 +1,7 @@
 import { Compass, History, Layers, LogOut } from "lucide-react";
 import { useEffect, useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
-import { currentUser, logout, type CurrentUser } from "../lib/api";
+import { api, currentUser, logout, type CurrentUser, type Usage } from "../lib/api";
 import { cn } from "../lib/cn";
 
 const NAV = [
@@ -12,9 +12,11 @@ const NAV = [
 
 export function Layout() {
   const [user, setUser] = useState<CurrentUser | null>(null);
+  const [usage, setUsage] = useState<Usage | null>(null);
 
   useEffect(() => {
     void currentUser().then(setUser);
+    void api.getUsage().then(setUsage).catch(() => {});
   }, []);
 
   return (
@@ -42,6 +44,36 @@ export function Layout() {
             </NavLink>
           ))}
         </nav>
+        {usage ? (
+          <div className="mt-4 space-y-2 rounded-lg bg-slate-50 p-3 text-xs">
+            <p className="font-medium text-slate-700">今日用量</p>
+            <div className="space-y-1">
+              <div className="flex justify-between text-slate-500">
+                <span>出题</span>
+                <span>{usage.today.questions} / {usage.today.question_limit}</span>
+              </div>
+              <div className="h-1.5 overflow-hidden rounded-full bg-slate-200">
+                <div
+                  className="h-full rounded-full bg-slate-700"
+                  style={{ width: `${Math.min(100, (usage.today.questions / usage.today.question_limit) * 100)}%` }}
+                />
+              </div>
+              <div className="flex justify-between text-slate-500">
+                <span>对话</span>
+                <span>{usage.today.messages} / {usage.today.message_limit}</span>
+              </div>
+              <div className="h-1.5 overflow-hidden rounded-full bg-slate-200">
+                <div
+                  className="h-full rounded-full bg-slate-700"
+                  style={{ width: `${Math.min(100, (usage.today.messages / usage.today.message_limit) * 100)}%` }}
+                />
+              </div>
+            </div>
+            <p className="text-slate-400">
+              本月 {(usage.month.in_tokens + usage.month.out_tokens).toLocaleString()} tokens
+            </p>
+          </div>
+        ) : null}
         <div className="mt-auto rounded-lg bg-slate-50 p-3">
           {user ? (
             <div className="flex items-center justify-between">

@@ -71,7 +71,13 @@ def refresh_chapter_status(session: Session, chapter: Chapter) -> Chapter:
 def open_chapter_ids(session: Session, chapter_ids: list[int] | None) -> list[int]:
     if not chapter_ids:
         return []
-    chapters = session.query(Chapter).filter(Chapter.id.in_(chapter_ids)).all()
+    # 标记失效的资料要同时退出出题与答疑，否则进行中的对话还会引用过期内容。
+    chapters = (
+        session.query(Chapter)
+        .join(Material, Chapter.material_id == Material.id)
+        .filter(Chapter.id.in_(chapter_ids), Material.status == "ready")
+        .all()
+    )
     return [chapter.id for chapter in chapters if chapter.status not in CLOSED_STATUSES]
 
 

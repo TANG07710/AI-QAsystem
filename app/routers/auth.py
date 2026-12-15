@@ -52,6 +52,16 @@ def _upsert_user(session: Session, github_id: int, login: str) -> User:
     return user
 
 
+def _dev_user(session: Session, login_name: str) -> User:
+    # 本地用户没有 github_id，只能按登录名找，否则会另建一个空账号。
+    user = session.query(User).filter(User.login == login_name).one_or_none()
+    if user is None:
+        user = User(github_id=0, login=login_name)
+        session.add(user)
+        session.commit()
+    return user
+
+
 def _is_allowed(session: Session, login: str) -> bool:
     configured = allowed_logins()
     if configured:
@@ -60,8 +70,13 @@ def _is_allowed(session: Session, login: str) -> bool:
 
 
 @router.get("/login")
-def login() -> RedirectResponse:
+def login(session: Session = Depends(get_db)) -> RedirectResponse:
     if not settings.github_client_id:
+        # 本地没配 OAuth，前端遇 401 就会跳到这里，不放行就只能看到 500。
+        if settings.dev_login:
+            response = RedirectResponse("/")
+            set_session_cookie(response, _dev_user(session, "dev"))
+            return response
         raise HTTPException(status_code=500, detail="未配置 GitHub OAuth 应用")
     query = urlencode(
         {"client_id": settings.github_client_id, "scope": "read:user", "state": secrets.token_urlsafe(16)}
@@ -122,11 +137,6 @@ if settings.dev_login:
 
     @router.post("/dev-login")
     def dev_login(login_name: str, session: Session = Depends(get_db)) -> Response:
-        user = session.query(User).filter(User.login == login_name).one_or_none()
-        if user is None:
-            user = User(github_id=0, login=login_name)
-            session.add(user)
-            session.commit()
         response = Response(status_code=204)
-        set_session_cookie(response, user)
+        set_session_cookie(response, _dev_user(session, login_name))
         return response

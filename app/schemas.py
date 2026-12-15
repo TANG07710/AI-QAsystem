@@ -63,6 +63,10 @@ class MaterialUrlCreate(BaseModel):
     title: str | None = None
 
 
+class MaterialStatusUpdate(BaseModel):
+    status: Literal["ready", "invalid"]
+
+
 class MaterialOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

@@ -6,13 +6,16 @@ import {
   Combine,
   FileUp,
   Link2,
+  Loader2,
   MessageSquare,
   RefreshCw,
   Scissors,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { EvaluationCard } from "../components/evaluation-card";
 import { TechIcon } from "../components/tech-icon";
 import { Badge, Button, Card, EmptyState, Input, Progress } from "../components/ui";
 import {
@@ -21,6 +24,7 @@ import {
   type Chapter,
   type ChapterEdit,
   type ChapterProgress,
+  type Evaluation,
   type Material,
   type MaterialAnalysis,
   type StackProgress,
@@ -32,6 +36,7 @@ const MATERIAL_STATUS: Record<string, { label: string; tone: "neutral" | "info" 
   awaiting_confirm: { label: "待确认章节", tone: "warning" },
   indexing: { label: "建立索引中", tone: "info" },
   ready: { label: "已就绪", tone: "success" },
+  invalid: { label: "来源已失效", tone: "warning" },
   failed: { label: "失败", tone: "danger" },
 };
 
@@ -231,6 +236,7 @@ function AnalysisPanel({ analysis }: { analysis: MaterialAnalysis }) {
 export function StackPage() {
   const { stackId } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const id = Number(stackId);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -239,18 +245,23 @@ export function StackPage() {
   const [progress, setProgress] = useState<StackProgress | null>(null);
   const [drafts, setDrafts] = useState<Record<number, ChapterEdit[]>>({});
   const [url, setUrl] = useState("");
+  const [evaluation, setEvaluation] = useState<Evaluation | null>(null);
+  const [evaluations, setEvaluations] = useState<Evaluation[]>([]);
+  const [evaluating, setEvaluating] = useState<number | "stack" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const [stacks, materialList, progressData] = await Promise.all([
+      const [stacks, materialList, progressData, evalList] = await Promise.all([
         api.listStacks(),
         api.listMaterials(id),
         api.getProgress(id),
+        api.listEvaluations(id),
       ]);
       setStack(stacks.find((item) => item.id === id) ?? null);
       setMaterials(materialList);
       setProgress(progressData);
+      setEvaluations(evalList);
       const pending = materialList.filter((item) => item.status === "awaiting_confirm");
       const chapterLists = await Promise.all(pending.map((item) => api.listChapters(item.id)));
       const next: Record<number, ChapterEdit[]> = {};
@@ -278,6 +289,12 @@ export function StackPage() {
     const timer = setInterval(() => void load(), 1500);
     return () => clearInterval(timer);
   }, [materials, load]);
+
+  // 评估建议里的「下一步」带着 #chapter-N 跳过来，章节列表是异步加载的，所以等它渲染完再滚。
+  useEffect(() => {
+    if (!progress || !location.hash) return;
+    document.getElementById(location.hash.slice(1))?.scrollIntoView({ block: "center" });
+  }, [progress, location.hash]);
 
   async function upload(file: File) {
     try {
@@ -319,10 +336,35 @@ export function StackPage() {
     }
   }
 
+  async function toggleMaterial(material: Material) {
+    try {
+      await api.setMaterialStatus(material.id, material.status === "invalid" ? "ready" : "invalid");
+      await load();
+    } catch (exc) {
+      setError(exc instanceof Error ? exc.message : "操作失败");
+    }
+  }
+
   async function startConversation() {
     const conversation = await api.createConversation(id, `${stack?.name ?? ""} 学习`);
     navigate(`/conversations/${conversation.id}`);
   }
+
+  async function evaluate(chapterId?: number) {
+    setEvaluating(chapterId ?? "stack");
+    try {
+      setEvaluation(await api.createEvaluation(id, chapterId));
+      setError(null);
+    } catch (exc) {
+      setError(exc instanceof Error ? exc.message : "评估失败");
+    } finally {
+      setEvaluating(null);
+    }
+  }
+
+  const chapterTitles = Object.fromEntries(
+    (progress?.chapters ?? []).map((chapter) => [chapter.id, chapter.title]),
+  );
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -343,10 +385,24 @@ export function StackPage() {
             ) : null}
           </div>
         </div>
-        <Button onClick={() => void startConversation()} disabled={!progress?.total_chapters}>
-          <MessageSquare className="h-4 w-4" />
-          开始对话
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="secondary"
+            onClick={() => void evaluate()}
+            disabled={!progress?.total_chapters || evaluating !== null}
+          >
+            {evaluating === "stack" ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Sparkles className="h-4 w-4" />
+            )}
+            评估一下
+          </Button>
+          <Button onClick={() => void startConversation()} disabled={!progress?.total_chapters}>
+            <MessageSquare className="h-4 w-4" />
+            开始对话
+          </Button>
+        </div>
       </header>
 
       {progress && progress.total_chapters > 0 ? <Progress value={progress.progress} /> : null}
@@ -399,7 +455,17 @@ export function StackPage() {
                       <RefreshCw className="h-3.5 w-3.5" />
                     </Button>
                   ) : null}
+                  {material.status === "ready" || material.status === "invalid" ? (
+                    <Button size="sm" variant="ghost" onClick={() => void toggleMaterial(material)}>
+                      {material.status === "invalid" ? "恢复" : "标记失效"}
+                    </Button>
+                  ) : null}
                 </div>
+                {material.status === "invalid" ? (
+                  <p className="text-xs text-slate-500">
+                    章节已从进度、评估和出题中排除，资料内容仍保留，可随时恢复
+                  </p>
+                ) : null}
                 {material.error ? <p className="text-sm text-rose-600">{material.error}</p> : null}
                 {material.analysis ? <AnalysisPanel analysis={material.analysis} /> : null}
 
@@ -431,7 +497,11 @@ export function StackPage() {
         {progress && progress.chapters.length > 0 ? (
           <Card className="divide-y divide-slate-100 p-0">
             {progress.chapters.map((chapter) => (
-              <div key={chapter.id} className="flex items-center gap-3 px-5 py-3">
+              <div
+                key={chapter.id}
+                id={`chapter-${chapter.id}`}
+                className="flex items-center gap-3 px-5 py-3"
+              >
                 <span className="w-6 text-sm text-slate-400">{chapter.order_index + 1}</span>
                 <span className="flex-1 text-sm font-medium">{chapter.title}</span>
                 <span className="text-xs text-slate-500">
@@ -449,6 +519,19 @@ export function StackPage() {
                     </option>
                   ))}
                 </select>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={evaluating !== null}
+                  onClick={() => void evaluate(chapter.id)}
+                >
+                  {evaluating === chapter.id ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5" />
+                  )}
+                  评估本章
+                </Button>
               </div>
             ))}
           </Card>
@@ -456,6 +539,44 @@ export function StackPage() {
           <EmptyState title="还没有章节" hint="资料建立索引后会自动生成章节" />
         )}
       </section>
+
+      {evaluation ? (
+        <EvaluationCard evaluation={evaluation} chapterTitles={chapterTitles} />
+      ) : null}
+
+      {evaluations.length > 0 ? (
+        <details className="text-sm">
+          <summary className="cursor-pointer text-slate-500">
+            历史评估（{evaluations.length} 次）
+          </summary>
+          <div className="mt-3 space-y-3">
+            {evaluations.map((item) => (
+              <Card key={item.id} className="space-y-2">
+                <div className="flex items-center gap-3">
+                  <span className="text-xl font-semibold">{item.total}</span>
+                  <span className="text-sm text-slate-500">分</span>
+                  <span className="flex-1 text-xs text-slate-500">
+                    {item.scope === "chapter"
+                      ? chapterTitles[item.chapter_id ?? 0] ?? `章节 ${item.chapter_id}`
+                      : "技术栈级"}
+                  </span>
+                  <span className="text-xs text-slate-400">
+                    {new Date(item.created_at).toLocaleString("zh-CN")}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {item.dimensions.map((dimension) => (
+                    <div key={dimension.key} className="rounded-lg bg-slate-50 p-2">
+                      <p className="text-xs text-slate-500">{dimension.name}</p>
+                      <p className="text-base font-semibold">{dimension.score}</p>
+                    </div>
+                  ))}
+                </div>
+              </Card>
+            ))}
+          </div>
+        </details>
+      ) : null}
     </div>
   );
 }

@@ -58,7 +58,9 @@ def infer_scope(
     chapter_ids = [chapter_id for chapter_id, _ in counts.most_common(3)]
     found = {
         chapter.id: chapter
-        for chapter in session.query(Chapter).filter(Chapter.id.in_(chapter_ids))
+        for chapter in session.query(Chapter)
+        .join(Material, Chapter.material_id == Material.id)
+        .filter(Chapter.id.in_(chapter_ids), Material.status == "ready")
     }
     return [found[chapter_id] for chapter_id in chapter_ids if chapter_id in found]
 

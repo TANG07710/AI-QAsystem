@@ -1,7 +1,9 @@
 import { ArrowLeft, Lightbulb, Loader2, RefreshCw, Send, SkipForward, Sparkles, TrendingDown, TrendingUp } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { EvaluationCard } from "../components/evaluation-card";
 import { Badge, Button, Card, Textarea } from "../components/ui";
+import { cn } from "../lib/cn";
 import {
   api,
   extractPartialField,
@@ -21,6 +23,8 @@ const VERDICT_TONES: Record<string, "success" | "warning" | "danger"> = {
 
 const LEVELS = ["基础", "中等", "进阶"];
 
+const NOT_COVERED = "【资料未覆盖】";
+
 function shift(difficulty: string, delta: number): string {
   const index = LEVELS.indexOf(difficulty);
   return LEVELS[Math.min(LEVELS.length - 1, Math.max(0, (index < 0 ? 1 : index) + delta))];
@@ -31,6 +35,7 @@ export function ConversationPage() {
   const id = Number(conversationId);
 
   const [detail, setDetail] = useState<ConversationDetail | null>(null);
+  const [mode, setMode] = useState<"考察" | "答疑">("考察");
   const [input, setInput] = useState("");
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -111,51 +116,85 @@ export function ConversationPage() {
         返回技术栈
       </Link>
 
-      <header className="flex items-center justify-between">
+      <header className="flex items-center justify-between gap-3">
         <h1 className="text-xl font-semibold">{detail?.conversation.title || "对话"}</h1>
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={!detail || busy !== null}
-          onClick={() =>
-            void run("evaluate", async () => {
-              const final = await streamEvents(
-                `/api/tech-stacks/${detail!.conversation.tech_stack_id}/evaluations`,
-                undefined,
-                () => {},
-              );
-              setEvaluation(final.evaluation as Evaluation);
-            })
-          }
-        >
-          <Sparkles className="h-4 w-4" />
-          评估一下
-        </Button>
+        <div className="flex items-center gap-3">
+          {!scoping ? (
+            <div className="flex rounded-lg border border-slate-200 bg-white p-0.5">
+              {(["考察", "答疑"] as const).map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  aria-pressed={mode === item}
+                  className={cn(
+                    "rounded-md px-3 py-1 text-sm font-medium transition",
+                    mode === item ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100",
+                  )}
+                  onClick={() => setMode(item)}
+                >
+                  {item}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={!detail || busy !== null}
+            onClick={() =>
+              void run("evaluate", async () => {
+                setEvaluation(await api.createEvaluation(detail!.conversation.tech_stack_id));
+              })
+            }
+          >
+            <Sparkles className="h-4 w-4" />
+            评估一下
+          </Button>
+        </div>
       </header>
 
       {error ? <p className="text-sm text-rose-600">{error}</p> : null}
 
-      <section className="space-y-3">
-        {detail?.messages
-          .filter((message) => message.kind === "text")
-          .map((message) => (
-            <div
-              key={message.id}
-              className={
-                message.role === "user"
-                  ? "ml-auto max-w-[80%] rounded-xl bg-slate-900 px-4 py-2 text-sm text-white"
-                  : "max-w-[80%] rounded-xl bg-white px-4 py-2 text-sm text-slate-700 ring-1 ring-slate-200"
-              }
-            >
-              <p className="whitespace-pre-wrap">{message.content}</p>
+      {scoping || mode === "答疑" ? (
+        <section className="space-y-3">
+          {detail?.messages
+            .filter((message) => message.kind === "text")
+            .map((message) => {
+              const text = message.content;
+              const uncovered =
+                message.role === "assistant" && text.startsWith(NOT_COVERED);
+              return (
+                <div
+                  key={message.id}
+                  className={
+                    message.role === "user"
+                      ? "ml-auto max-w-[80%] rounded-xl bg-slate-900 px-4 py-2 text-sm text-white"
+                      : "max-w-[80%] rounded-xl bg-white px-4 py-2 text-sm text-slate-700 ring-1 ring-slate-200"
+                  }
+                >
+                  {uncovered ? (
+                    <p className="text-xs font-medium text-amber-600">此回答未基于你的资料</p>
+                  ) : null}
+                  <p className="whitespace-pre-wrap">
+                    {uncovered ? text.slice(NOT_COVERED.length).trimStart() : text}
+                  </p>
+                </div>
+              );
+            })}
+          {busy === "message" && streamText ? (
+            <div className="max-w-[80%] rounded-xl bg-white px-4 py-2 text-sm text-slate-700 ring-1 ring-slate-200">
+              {streamText.startsWith(NOT_COVERED) ? (
+                <p className="text-xs font-medium text-amber-600">此回答未基于你的资料</p>
+              ) : null}
+              <p className="whitespace-pre-wrap">
+                {streamText.startsWith(NOT_COVERED)
+                  ? streamText.slice(NOT_COVERED.length).trimStart()
+                  : streamText}
+              </p>
             </div>
-          ))}
-        {busy === "message" && streamText ? (
-          <div className="max-w-[80%] rounded-xl bg-white px-4 py-2 text-sm text-slate-700 ring-1 ring-slate-200">
-            <p className="whitespace-pre-wrap">{streamText}</p>
-          </div>
-        ) : null}
-      </section>
+          ) : null}
+        </section>
+      ) : null}
 
       {scoping ? (
         <Card className="space-y-3">
@@ -213,7 +252,7 @@ export function ConversationPage() {
         </Card>
       ) : null}
 
-      {current ? (
+      {mode === "考察" && current ? (
         <Card className="space-y-4">
           <div className="flex items-center gap-2">
             <Badge tone="info">{current.difficulty}</Badge>
@@ -378,9 +417,11 @@ export function ConversationPage() {
         </Card>
       ) : null}
 
-      {!scoping ? (
+      {!scoping && mode === "答疑" ? (
         <Card className="space-y-3">
-          <p className="text-sm text-slate-600">有不懂的可以直接问，我会基于你的资料回答。</p>
+          <p className="text-sm text-slate-600">
+            有不懂的可以直接问，我会基于你的资料回答。答疑内容不计入评分。
+          </p>
           <Textarea
             rows={2}
             placeholder="提问…"
@@ -408,58 +449,7 @@ export function ConversationPage() {
         </Card>
       ) : null}
 
-      {evaluation ? (
-        <Card className="space-y-4">
-          <div className="flex items-baseline gap-3">
-            <h2 className="text-base font-semibold">学习评估</h2>
-            <span className="text-3xl font-semibold">{evaluation.total}</span>
-            <span className="text-sm text-slate-500">分</span>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            {evaluation.dimensions.map((dimension) => (
-              <div key={dimension.key} className="rounded-lg bg-slate-50 p-3">
-                <p className="text-xs text-slate-500">
-                  {dimension.name}（{dimension.weight}%）
-                </p>
-                <p className="text-lg font-semibold">{dimension.score}</p>
-                <p className="text-xs text-slate-500">{dimension.note}</p>
-              </div>
-            ))}
-          </div>
-          {evaluation.advice.weak_points ? (
-            <p className="text-sm text-slate-700">薄弱点：{evaluation.advice.weak_points}</p>
-          ) : null}
-          {evaluation.advice.next_steps?.length ? (
-            <div className="space-y-1">
-              <p className="text-xs text-slate-500">下一步</p>
-              {evaluation.advice.next_steps.map((step, index) => (
-                <Link
-                  key={index}
-                  to={`/stacks/${evaluation.tech_stack_id}`}
-                  className="block rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-800 hover:bg-sky-100"
-                >
-                  章节 {step.chapter_id}：{step.reason}
-                </Link>
-              ))}
-            </div>
-          ) : null}
-          {evaluation.advice.review ? (
-            <p className="text-sm text-slate-600">复习建议：{evaluation.advice.review}</p>
-          ) : null}
-          <details className="text-sm">
-            <summary className="cursor-pointer text-slate-500">评分依据（{evaluation.evidence.length} 题）</summary>
-            <div className="mt-2 space-y-2">
-              {evaluation.evidence.map((item) => (
-                <div key={item.question_id} className="rounded-lg bg-slate-50 p-3">
-                  <p className="font-medium">{item.stem}</p>
-                  <p className="text-xs text-slate-500">你的作答：{item.answer}</p>
-                  <p className="text-xs text-slate-500">点评：{item.comment}</p>
-                </div>
-              ))}
-            </div>
-          </details>
-        </Card>
-      ) : null}
+      {evaluation ? <EvaluationCard evaluation={evaluation} /> : null}
     </div>
   );
 }
