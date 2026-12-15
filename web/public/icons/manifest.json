@@ -1,0 +1,262 @@
+{
+  "go": {
+    "file": "/icons/go.svg",
+    "source": "devicon",
+    "label": "Go"
+  },
+  "mysql": {
+    "file": "/icons/mysql.svg",
+    "source": "devicon",
+    "label": "MySQL"
+  },
+  "redis": {
+    "file": "/icons/redis.svg",
+    "source": "devicon",
+    "label": "Redis"
+  },
+  "postgresql": {
+    "file": "/icons/postgresql.svg",
+    "source": "devicon",
+    "label": "PostgreSQL"
+  },
+  "sqlite": {
+    "file": "/icons/sqlite.svg",
+    "source": "devicon",
+    "label": "SQLite"
+  },
+  "mongodb": {
+    "file": "/icons/mongodb.svg",
+    "source": "devicon",
+    "label": "MongoDB"
+  },
+  "elasticsearch": {
+    "file": "/icons/elasticsearch.svg",
+    "source": "devicon",
+    "label": "Elasticsearch"
+  },
+  "kafka": {
+    "file": "/icons/kafka.svg",
+    "source": "simple-icons",
+    "label": "Kafka"
+  },
+  "rabbitmq": {
+    "file": "/icons/rabbitmq.svg",
+    "source": "devicon",
+    "label": "RabbitMQ"
+  },
+  "python": {
+    "file": "/icons/python.svg",
+    "source": "devicon",
+    "label": "Python"
+  },
+  "java": {
+    "file": "/icons/java.svg",
+    "source": "devicon",
+    "label": "Java"
+  },
+  "kotlin": {
+    "file": "/icons/kotlin.svg",
+    "source": "devicon",
+    "label": "Kotlin"
+  },
+  "swift": {
+    "file": "/icons/swift.svg",
+    "source": "devicon",
+    "label": "Swift"
+  },
+  "rust": {
+    "file": "/icons/rust.svg",
+    "source": "devicon",
+    "label": "Rust"
+  },
+  "cpp": {
+    "file": "/icons/cpp.svg",
+    "source": "devicon",
+    "label": "C++"
+  },
+  "c": {
+    "file": "/icons/c.svg",
+    "source": "devicon",
+    "label": "C"
+  },
+  "csharp": {
+    "file": "/icons/csharp.svg",
+    "source": "devicon",
+    "label": "C#"
+  },
+  "javascript": {
+    "file": "/icons/javascript.svg",
+    "source": "devicon",
+    "label": "JavaScript"
+  },
+  "typescript": {
+    "file": "/icons/typescript.svg",
+    "source": "devicon",
+    "label": "TypeScript"
+  },
+  "nodejs": {
+    "file": "/icons/nodejs.svg",
+    "source": "devicon",
+    "label": "Node.js"
+  },
+  "deno": {
+    "file": "/icons/deno.svg",
+    "source": "devicon",
+    "label": "Deno"
+  },
+  "react": {
+    "file": "/icons/react.svg",
+    "source": "devicon",
+    "label": "React"
+  },
+  "vuejs": {
+    "file": "/icons/vuejs.svg",
+    "source": "devicon",
+    "label": "Vue"
+  },
+  "angular": {
+    "file": "/icons/angular.svg",
+    "source": "devicon",
+    "label": "Angular"
+  },
+  "svelte": {
+    "file": "/icons/svelte.svg",
+    "source": "devicon",
+    "label": "Svelte"
+  },
+  "nextjs": {
+    "file": "/icons/nextjs.svg",
+    "source": "devicon",
+    "label": "Next.js"
+  },
+  "django": {
+    "file": "/icons/django.svg",
+    "source": "devicon",
+    "label": "Django"
+  },
+  "flask": {
+    "file": "/icons/flask.svg",
+    "source": "devicon",
+    "label": "Flask"
+  },
+  "spring": {
+    "file": "/icons/spring.svg",
+    "source": "devicon",
+    "label": "Spring"
+  },
+  "laravel": {
+    "file": "/icons/laravel.svg",
+    "source": "devicon",
+    "label": "Laravel"
+  },
+  "php": {
+    "file": "/icons/php.svg",
+    "source": "devicon",
+    "label": "PHP"
+  },
+  "ruby": {
+    "file": "/icons/ruby.svg",
+    "source": "devicon",
+    "label": "Ruby"
+  },
+  "rails": {
+    "file": "/icons/rails.svg",
+    "source": "devicon",
+    "label": "Ruby on Rails"
+  },
+  "dotnet": {
+    "file": "/icons/dotnet.svg",
+    "source": "devicon",
+    "label": ".NET"
+  },
+  "android": {
+    "file": "/icons/android.svg",
+    "source": "devicon",
+    "label": "Android"
+  },
+  "flutter": {
+    "file": "/icons/flutter.svg",
+    "source": "devicon",
+    "label": "Flutter"
+  },
+  "docker": {
+    "file": "/icons/docker.svg",
+    "source": "devicon",
+    "label": "Docker"
+  },
+  "kubernetes": {
+    "file": "/icons/kubernetes.svg",
+    "source": "devicon",
+    "label": "Kubernetes"
+  },
+  "nginx": {
+    "file": "/icons/nginx.svg",
+    "source": "devicon",
+    "label": "Nginx"
+  },
+  "linux": {
+    "file": "/icons/linux.svg",
+    "source": "devicon",
+    "label": "Linux"
+  },
+  "bash": {
+    "file": "/icons/bash.svg",
+    "source": "devicon",
+    "label": "Bash"
+  },
+  "git": {
+    "file": "/icons/git.svg",
+    "source": "devicon",
+    "label": "Git"
+  },
+  "gitlab": {
+    "file": "/icons/gitlab.svg",
+    "source": "devicon",
+    "label": "GitLab"
+  },
+  "jenkins": {
+    "file": "/icons/jenkins.svg",
+    "source": "devicon",
+    "label": "Jenkins"
+  },
+  "terraform": {
+    "file": "/icons/terraform.svg",
+    "source": "devicon",
+    "label": "Terraform"
+  },
+  "ansible": {
+    "file": "/icons/ansible.svg",
+    "source": "devicon",
+    "label": "Ansible"
+  },
+  "prometheus": {
+    "file": "/icons/prometheus.svg",
+    "source": "devicon",
+    "label": "Prometheus"
+  },
+  "grafana": {
+    "file": "/icons/grafana.svg",
+    "source": "devicon",
+    "label": "Grafana"
+  },
+  "vite": {
+    "file": "/icons/vite.svg",
+    "source": "devicon",
+    "label": "Vite"
+  },
+  "webpack": {
+    "file": "/icons/webpack.svg",
+    "source": "devicon",
+    "label": "Webpack"
+  },
+  "tailwindcss": {
+    "file": "/icons/tailwindcss.svg",
+    "source": "devicon",
+    "label": "Tailwind CSS"
+  },
+  "sass": {
+    "file": "/icons/sass.svg",
+    "source": "devicon",
+    "label": "Sass"
+  }
+}

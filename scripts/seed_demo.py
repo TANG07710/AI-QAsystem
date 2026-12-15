@@ -1,4 +1,4 @@
-"""搭演示数据：三个技术栈 + 资料 + 章节 + 一轮完整对话（含评阅、解锁、评估）。
+"""搭演示数据：Go 与 MySQL 两个技术栈 + 资料 + 章节 + 一轮完整对话（含评阅、解锁、评估）。
 
 默认拒绝覆盖已有数据，加 --reset 才会先清空目标技术栈下的资料。
 用法：
@@ -69,6 +69,51 @@ close 关闭 channel 后，接收方读完剩余数据会收到零值，用逗�
 并发安全还需要同步原语配合。sync.Mutex 提供互斥锁，sync.RWMutex 提供读写锁，读多写少的场景用 RWMutex 性能更好。sync.WaitGroup 用于等待一组 goroutine 完成，Add 要在启动 goroutine 之前调用。
 
 sync.Once 保证初始化只执行一次，sync/atomic 提供原子操作。context.Context 用于传递取消信号和超时，WithCancel 与 WithTimeout 派生可取消的上下文，goroutine 应监听 ctx.Done() 及时退出。
+"""
+
+MYSQL_DOC = """# MySQL 核心
+
+## 1 数据类型与存储
+
+MySQL 的整数类型有 TINYINT、SMALLINT、MEDIUMINT、INT 和 BIGINT，选型时用能覆盖业务范围的类型即可，主键用 BIGINT UNSIGNED 最常见。CHAR 是定长字符串，VARCHAR 是变长字符串，只占实际长度加一到两字节的长度前缀；把 VARCHAR 改长会触发重建或页内碎片。
+
+TEXT 和 BLOB 是大字段，内容超出一定长度后存到溢出页，行内只留指针，这会让聚簇索引更稀疏、扫描更慢。DATETIME 保存字面时间占 8 字节，TIMESTAMP 保存 UTC 时间戳占 4 字节并随时区转换，上限到 2038 年。金额等需要精确小数的字段用 DECIMAL，不要用 FLOAT 或 DOUBLE。
+
+## 2 B+ 树索引
+
+InnoDB 用 B+ 树组织数据。主键索引是聚簇索引，叶子节点直接存放整行数据；二级索引的叶子节点存放索引列和主键值，按二级索引查询非索引列时需要回表，再按主键查一次聚簇索引。
+
+联合索引遵循最左前缀原则，索引 (a, b, c) 能支持 a、a+b、a+b+c 的查询，但不能跳过 a 直接按 b 查。如果查询需要的列全部在索引中，就构成覆盖索引，不需要回表。索引不是越多越好，每个索引都会增加写入和存储成本。
+
+## 3 事务与隔离级别
+
+事务满足 ACID：原子性由 undo log 回滚保证，持久性由 redo log 保证，隔离性由锁和多版本并发控制（MVCC）保证，一致性是最终目标。MySQL 默认隔离级别是 REPEATABLE READ，InnoDB 通过快照读加 undo 版本链实现可重复读。
+
+READ COMMITTED 下每条语句都会生成新快照，REPEATABLE READ 下事务内第一次普通读生成快照后不再变化。SELECT ... FOR UPDATE 和 UPDATE、DELETE 属于当前读，读取最新已提交数据并加锁，不走快照。
+
+## 4 锁与并发控制
+
+InnoDB 的行锁加在索引记录上，更新条件没有走索引时会扫描并锁住大量记录，效果接近表锁，所以更新语句的条件列要有索引。间隙锁锁住索引记录之间的间隙，防止其他事务在间隙中插入；记录锁加间隙锁合称 next-key lock，REPEATABLE READ 下用它解决大部分幻读。
+
+两个事务以不同顺序锁住相同的行会死锁，InnoDB 检测到死锁后回滚代价较小的事务，应用层应统一加锁顺序，并对死锁错误做重试。长事务会持有锁和旧版本，尽量缩短事务范围。
+
+## 5 执行计划与查询优化
+
+EXPLAIN 的 type 列反映访问方式：const、eq_ref、ref、range 较好，index 是全索引扫描，ALL 是全表扫描。key 列显示实际使用的索引，rows 是预估扫描行数，Extra 里出现 Using filesort 或 Using temporary 说明需要额外排序或临时表。
+
+对索引列做函数运算、发生隐式类型转换（字符串列与数字比较）、使用前导模糊 LIKE '%关键字'，都会让索引失效。深分页 LIMIT 100000, 20 会先扫描大量行，可以改为延迟关联，或者记住上一页的最大主键用 where id > ? 继续翻页。开启慢查询日志并用 long_query_time 定位问题语句。
+
+## 6 redo log、undo log 与两阶段提交
+
+redo log 是 InnoDB 的物理日志，记录数据页的修改，采用先写日志再刷脏页的方式（WAL），崩溃后可以重放恢复。undo log 是逻辑日志，保存修改前的值，用于事务回滚和 MVCC 读取旧版本。
+
+binlog 是 Server 层的逻辑日志，记录语句或行变更，用于主从复制和数据恢复。一次更新先写 redo log 并置为 prepare，再写 binlog，最后把 redo log 置为 commit，这就是两阶段提交，用来保证 redo log 与 binlog 一致，避免主从数据不一致。
+
+## 7 主从复制与高可用
+
+主库把 binlog 发给从库，从库写入 relay log 后回放。默认异步复制，主库提交后不等从库确认；半同步复制要求至少一个从库确认收到日志后才向客户端返回成功。主从延迟常见于从库回放能力不足和大事务，可以开启并行复制、拆分大事务来缓解。
+
+读写分离把读请求发到从库，但复制延迟会导致读到旧数据，对一致性要求高的读要走主库。主库故障切换需要配合外部工具或中间件，切换后要处理旧主库的残留事务。
 """
 
 def consume(response: httpx.Response) -> tuple[str, dict]:
@@ -207,7 +252,7 @@ def main() -> None:
         job_type = client.post("/api/job-types", json={"template_key": JOB_TYPE_KEY}).json()
     print(f"工种：{job_type['name']}")
 
-    names = ["Go"]
+    names = ["Go", "MySQL"]
     existing = {item["name"]: item for item in client.get("/api/tech-stacks").json()}
     stacks: dict[str, dict] = {}
     for name in names:
@@ -233,7 +278,7 @@ def main() -> None:
     if occupied:
         raise SystemExit(f"这些技术栈已有资料：{occupied}，加 --reset 重置")
 
-    docs = {"Go": ("go-core.md", GO_DOC)}
+    docs = {"Go": ("go-core.md", GO_DOC), "MySQL": ("mysql-core.md", MYSQL_DOC)}
     for name, (filename, body) in docs.items():
         material = upload(client, stacks[name]["id"], filename, body)
         warnings = (material.get("analysis") or {}).get("warnings", [])

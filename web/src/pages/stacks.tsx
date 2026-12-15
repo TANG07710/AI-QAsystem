@@ -126,7 +126,7 @@ export function StacksPage() {
             <Link key={stack.id} to={`/stacks/${stack.id}`}>
               <Card className="h-full transition hover:border-slate-400">
                 <div className="flex items-center gap-3">
-                  <TechIcon name={stack.name} />
+                  <TechIcon name={stack.name} icon={stack.icon} />
                   <div className="min-w-0">
                     <p className="truncate font-medium">{stack.name}</p>
                     <p className="text-xs text-slate-500">
@@ -154,7 +154,7 @@ export function StacksPage() {
               to={`/stacks/${stack.id}`}
               className="flex items-center gap-3 px-5 py-3 hover:bg-slate-50"
             >
-              <TechIcon name={stack.name} size="sm" />
+              <TechIcon name={stack.name} icon={stack.icon} size="sm" />
               <span className="flex-1 text-sm font-medium">{stack.name}</span>
               {progress ? (
                 <>

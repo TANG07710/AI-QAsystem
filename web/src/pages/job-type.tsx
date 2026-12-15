@@ -38,7 +38,7 @@ export function JobTypePage() {
       </Link>
 
       <header className="flex items-center gap-3">
-        {detail ? <TechIcon name={detail.job_type.name} /> : null}
+        {detail ? <TechIcon name={detail.job_type.name} icon={detail.job_type.icon} /> : null}
         <div>
           <h1 className="text-xl font-semibold">{detail?.job_type.name ?? "工种"}</h1>
           <p className="text-sm text-slate-500">
@@ -55,7 +55,7 @@ export function JobTypePage() {
             <Link key={stack.id} to={`/stacks/${stack.id}`}>
               <Card className="flex h-full flex-col gap-4 transition hover:border-slate-400">
                 <div className="flex items-center gap-3">
-                  <TechIcon name={stack.name} />
+                  <TechIcon name={stack.name} icon={stack.icon} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium">{stack.name}</p>
                     <p className="text-xs text-slate-500">

@@ -1,3 +1,4 @@
+import { ICON_ALIASES, ICON_FILES } from "../lib/icon-map";
 import { cn } from "../lib/cn";
 
 const TONES = [
@@ -15,13 +16,47 @@ function toneFor(name: string) {
   return TONES[hash % TONES.length];
 }
 
-export function TechIcon({ name, size = "md" }: { name: string; size?: "sm" | "md" }) {
+function normalize(name: string) {
+  return name.trim().toLowerCase().replace(/[\s._\-]/g, "");
+}
+
+// 图标顺序：自定义上传 → devicon/Simple Icons 本地文件 → 首字母色块。
+export function iconSrc(name: string, custom?: string | null): string | null {
+  if (custom) return custom;
+  const key = ICON_ALIASES[normalize(name)];
+  return key ? (ICON_FILES[key] ?? null) : null;
+}
+
+export function TechIcon({
+  name,
+  icon,
+  size = "md",
+}: {
+  name: string;
+  icon?: string | null;
+  size?: "sm" | "md";
+}) {
+  const src = iconSrc(name, icon);
+  const box = size === "md" ? "h-10 w-10" : "h-8 w-8";
+  if (src) {
+    return (
+      <div
+        className={cn(
+          "flex shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white p-1.5",
+          box,
+        )}
+      >
+        <img src={src} alt="" className="h-full w-full object-contain" loading="lazy" />
+      </div>
+    );
+  }
   return (
     <div
       className={cn(
         "flex shrink-0 items-center justify-center rounded-lg font-semibold",
         toneFor(name),
-        size === "md" ? "h-10 w-10 text-base" : "h-8 w-8 text-sm",
+        box,
+        size === "md" ? "text-base" : "text-sm",
       )}
     >
       {name.trim().slice(0, 1).toUpperCase() || "?"}

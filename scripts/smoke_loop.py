@@ -110,6 +110,30 @@ def main() -> None:
         f"反向查询到 {len(member_of)} 个工种",
     )
 
+    icon_svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8">'
+        '<rect width="8" height="8" fill="#0ea5e9"/></svg>'
+    )
+    uploaded = client.post(
+        f"/api/tech-stacks/{stack['id']}/icon",
+        files={"file": ("icon.svg", icon_svg.encode(), "image/svg+xml")},
+    ).json()
+    fetched = client.get(f"/api/tech-stacks/{stack['id']}/icon")
+    rejected = client.post(
+        f"/api/tech-stacks/{stack['id']}/icon",
+        files={"file": ("icon.txt", b"not an icon", "text/plain")},
+    )
+    cleared = client.delete(f"/api/tech-stacks/{stack['id']}/icon").json()
+    record(
+        "自定义图标",
+        uploaded["icon"] == f"/api/tech-stacks/{stack['id']}/icon"
+        and fetched.status_code == 200
+        and fetched.text == icon_svg
+        and rejected.status_code == 400
+        and cleared["icon"] is None,
+        f"上传后 icon 指向接口、取回原文一致，txt 被拒 HTTP {rejected.status_code}，恢复默认后 icon 为空",
+    )
+
     path = Path(work_dir) / "go-core.md"
     path.write_text(GO_DOC, encoding="utf-8")
     with path.open("rb") as handle:

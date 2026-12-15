@@ -262,6 +262,13 @@ export const api = {
     request<void>(`/api/job-types/${id}/tech-stacks/${stackId}`, { method: "DELETE" }),
 
   listStacks: () => request<TechStack[]>("/api/tech-stacks"),
+  uploadIcon: (stackId: number, file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<TechStack>(`/api/tech-stacks/${stackId}/icon`, { method: "POST", body: form });
+  },
+  clearIcon: (stackId: number) =>
+    request<TechStack>(`/api/tech-stacks/${stackId}/icon`, { method: "DELETE" }),
   getStackJobTypes: (stackId: number) =>
     request<JobType[]>(`/api/tech-stacks/${stackId}/job-types`),
   createStack: (name: string) => request<TechStack>("/api/tech-stacks", json({ name })),

@@ -182,7 +182,7 @@ export function WorkbenchPage() {
             <Card key={card.id} className="flex h-full flex-col justify-between">
               <Link to={`/job-types/${card.id}`} className="block">
                 <div className="flex items-center gap-3">
-                  <TechIcon name={card.name} />
+                  <TechIcon name={card.name} icon={card.icon} />
                   <div className="min-w-0">
                     <p className="truncate font-medium">{card.name}</p>
                     <p className="text-xs text-slate-500">{card.stack_count} 个技术栈</p>
@@ -213,7 +213,7 @@ export function WorkbenchPage() {
         <Card className="divide-y divide-slate-100 p-0">
           {filtered.map((card) => (
             <div key={card.id} className="flex items-center gap-3 px-5 py-3">
-              <TechIcon name={card.name} size="sm" />
+              <TechIcon name={card.name} icon={card.icon} size="sm" />
               <Link to={`/job-types/${card.id}`} className="flex-1 text-sm font-medium">
                 {card.name}
               </Link>

@@ -243,6 +243,7 @@ export function StackPage() {
   const location = useLocation();
   const id = Number(stackId);
   const fileInput = useRef<HTMLInputElement>(null);
+  const iconInput = useRef<HTMLInputElement>(null);
 
   const [stack, setStack] = useState<TechStack | null>(null);
   const [materials, setMaterials] = useState<Material[]>([]);
@@ -381,6 +382,26 @@ export function StackPage() {
     }
   }
 
+  async function changeIcon(file: File) {
+    try {
+      setStack(await api.uploadIcon(id, file));
+      setError(null);
+    } catch (exc) {
+      setError(exc instanceof Error ? exc.message : "图标上传失败");
+    } finally {
+      if (iconInput.current) iconInput.current.value = "";
+    }
+  }
+
+  async function resetIcon() {
+    try {
+      setStack(await api.clearIcon(id));
+      setError(null);
+    } catch (exc) {
+      setError(exc instanceof Error ? exc.message : "恢复默认图标失败");
+    }
+  }
+
   async function evaluate(chapterId?: number) {
     setEvaluating(chapterId ?? "stack");
     try {
@@ -406,7 +427,37 @@ export function StackPage() {
 
       <header className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          {stack ? <TechIcon name={stack.name} /> : null}
+          {stack ? (
+            <div className="flex shrink-0 flex-col items-center gap-1">
+              <TechIcon name={stack.name} icon={stack.icon} />
+              <div className="flex items-center gap-1.5">
+                <button
+                  className="text-[10px] text-slate-400 hover:text-slate-700"
+                  onClick={() => iconInput.current?.click()}
+                >
+                  换图标
+                </button>
+                {stack.icon ? (
+                  <button
+                    className="text-[10px] text-slate-400 hover:text-slate-700"
+                    onClick={() => void resetIcon()}
+                  >
+                    默认
+                  </button>
+                ) : null}
+              </div>
+              <input
+                ref={iconInput}
+                type="file"
+                accept=".svg,.png,.jpg,.jpeg,.webp"
+                className="hidden"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  if (file) void changeIcon(file);
+                }}
+              />
+            </div>
+          ) : null}
           <div>
             <h1 className="text-xl font-semibold">{stack?.name ?? "技术栈"}</h1>
             {progress ? (
