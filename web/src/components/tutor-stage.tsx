@@ -1,4 +1,4 @@
-import { Loader2, Mic, Square, Video, VolumeX } from "lucide-react";
+import { Loader2, Mic, MicOff, Video, VolumeX } from "lucide-react";
 import { useEffect, useState } from "react";
 import { cn } from "../lib/cn";
 import { levelBus, type PlayState, type Voice } from "../lib/speech";
@@ -12,7 +12,8 @@ interface TutorStageProps {
   onVoiceChange: (voice: string) => void;
   playState: PlayState;
   recorderState: RecorderState;
-  micDisabled: boolean;
+  micOn: boolean;
+  liveText: string;
   statusHint: string;
   onToggleMic: () => void;
   onStopSpeaking: () => void;
@@ -25,7 +26,8 @@ export function TutorStage({
   onVoiceChange,
   playState,
   recorderState,
-  micDisabled,
+  micOn,
+  liveText,
   statusHint,
   onToggleMic,
   onStopSpeaking,
@@ -46,14 +48,16 @@ export function TutorStage({
 
   const status =
     recorderState === "recording"
-      ? "正在录音，点一下结束"
+      ? liveText || "正在听你说…（停顿后自动发送）"
       : recorderState === "transcribing"
         ? "识别中…"
-        : playState === "speaking"
-          ? "老师正在讲解"
-          : playState === "loading"
-            ? "正在组织声音…"
-            : statusHint;
+        : !micOn
+          ? "已暂停聆听，点麦克风继续"
+          : playState === "speaking"
+            ? "老师正在讲解"
+            : playState === "loading"
+              ? "正在组织声音…"
+              : statusHint;
 
   return (
     <section className="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200">
@@ -74,8 +78,13 @@ export function TutorStage({
             {[0.35, 0.7, 1, 0.55, 0.8, 0.4].map((weight, index) => (
               <span
                 key={index}
-                className={cn("w-1 rounded-full transition-[height]", speaking ? "bg-sky-500" : "bg-slate-200")}
-                style={{ height: `${6 + (speaking ? wave * weight * 26 : 2)}px` }}
+                className={cn(
+                  "w-1 rounded-full transition-[height]",
+                  speaking ? "bg-sky-500" : recorderState === "recording" ? "bg-rose-400" : "bg-slate-200",
+                )}
+                style={{
+                  height: `${6 + ((speaking || recorderState === "recording") ? wave * weight * 26 : 2)}px`,
+                }}
               />
             ))}
           </div>
@@ -103,27 +112,32 @@ export function TutorStage({
           <div className="mt-auto flex items-center gap-3 pt-1">
             <button
               type="button"
-              aria-label={recorderState === "recording" ? "结束录音" : "开始录音"}
-              disabled={micDisabled}
+              aria-label={micOn ? "暂停聆听" : "开始聆听"}
               className={cn(
                 "flex h-14 w-14 items-center justify-center rounded-full transition",
                 recorderState === "recording"
-                  ? "bg-rose-600 text-white shadow-lg shadow-rose-200"
-                  : "bg-slate-900 text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:bg-slate-300",
+                  ? "bg-rose-500 text-white shadow-lg shadow-rose-200"
+                  : micOn
+                    ? "bg-slate-900 text-white hover:bg-slate-700"
+                    : "bg-white text-slate-500 ring-1 ring-slate-300 hover:text-slate-900",
               )}
               onClick={onToggleMic}
             >
-              {recorderState === "recording" ? (
-                <Square className="h-5 w-5 animate-pulse" />
-              ) : recorderState === "transcribing" ? (
+              {recorderState === "transcribing" ? (
                 <Loader2 className="h-5 w-5 animate-spin" />
+              ) : micOn ? (
+                <Mic className={cn("h-5 w-5", recorderState === "recording" && "animate-pulse")} />
               ) : (
-                <Mic className="h-5 w-5" />
+                <MicOff className="h-5 w-5" />
               )}
             </button>
             <div className="flex flex-col">
               <span className="text-xs text-slate-500">
-                {recorderState === "recording" ? "正在录音" : "点一下说话"}
+                {recorderState === "recording"
+                  ? "正在听你说"
+                  : micOn
+                    ? "我在听，直接说"
+                    : "已暂停聆听"}
               </span>
               {playState !== "idle" ? (
                 <button

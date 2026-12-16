@@ -261,57 +261,9 @@ export class VoicePlayer {
   }
 }
 
-export class VoiceRecorder {
-  private recorder: MediaRecorder | null = null;
-  private stream: MediaStream | null = null;
-  private chunks: Blob[] = [];
-
-  get recording(): boolean {
-    return this.recorder?.state === "recording";
-  }
-
-  async start(): Promise<void> {
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
-      ? "audio/webm;codecs=opus"
-      : MediaRecorder.isTypeSupported("audio/mp4")
-        ? "audio/mp4"
-        : "";
-    this.recorder = new MediaRecorder(this.stream, mimeType ? { mimeType } : undefined);
-    this.chunks = [];
-    this.recorder.ondataavailable = (event) => {
-      if (event.data.size > 0) this.chunks.push(event.data);
-    };
-    this.recorder.start();
-  }
-
-  stop(): Promise<Blob> {
-    return new Promise((resolve, reject) => {
-      const recorder = this.recorder;
-      if (!recorder) {
-        reject(new Error("没有正在进行的录音"));
-        return;
-      }
-      recorder.onstop = () => {
-        const blob = new Blob(this.chunks, { type: recorder.mimeType || "audio/webm" });
-        this.release();
-        resolve(blob);
-      };
-      recorder.stop();
-    });
-  }
-
-  release(): void {
-    this.stream?.getTracks().forEach((track) => track.stop());
-    this.stream = null;
-    this.recorder = null;
-    this.chunks = [];
-  }
-}
-
 export async function transcribe(blob: Blob, hint: string): Promise<string> {
   const form = new FormData();
-  form.append("file", blob, "recording.webm");
+  form.append("file", blob, blob.type.includes("wav") ? "speech.wav" : "recording.webm");
   form.append("hint", hint);
   const response = await fetch("/api/speech/asr", { method: "POST", body: form });
   authRedirect(response);

@@ -349,8 +349,9 @@ export async function streamEvents(
   path: string,
   body: unknown,
   onDelta: (text: string) => void,
+  signal?: AbortSignal,
 ): Promise<StreamEvent> {
-  const init: RequestInit = { method: "POST" };
+  const init: RequestInit = { method: "POST", signal };
   if (body !== undefined) {
     init.headers = { "Content-Type": "application/json" };
     init.body = JSON.stringify(body);

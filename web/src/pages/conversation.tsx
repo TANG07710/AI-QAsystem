@@ -19,13 +19,13 @@ import {
 import {
   SentenceStreamer,
   VoicePlayer,
-  VoiceRecorder,
   levelBus,
   listVoices,
   transcribe,
   type PlayState,
   type Voice,
 } from "../lib/speech";
+import { LiveListener } from "../lib/live-mic";
 
 const VERDICT_TONES: Record<string, "success" | "warning" | "danger"> = {
   基本正确: "success",
@@ -58,6 +58,8 @@ export function ConversationPage() {
   const [voices, setVoices] = useState<Voice[]>([]);
   const [voice, setVoice] = useState(() => localStorage.getItem("yaya.voice") ?? "vivian");
   const [playState, setPlayState] = useState<PlayState>("idle");
+  const [micOn, setMicOn] = useState(false);
+  const [liveText, setLiveText] = useState("");
   const [recorderState, setRecorderState] = useState<"idle" | "recording" | "transcribing">("idle");
   const [callMode, setCallMode] = useState(false);
   const [callSeconds, setCallSeconds] = useState(0);
@@ -65,28 +67,61 @@ export function ConversationPage() {
   const [cameraBlocked, setCameraBlocked] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const playerRef = useRef<VoicePlayer | null>(null);
-  const recorderRef = useRef<VoiceRecorder | null>(null);
+  const listenerRef = useRef<LiveListener | null>(null);
   const cameraStreamRef = useRef<MediaStream | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef("");
   const voiceRef = useRef(voice);
   const speechEnabledRef = useRef(true);
+  const abortRef = useRef<AbortController | null>(null);
+  const busyRef = useRef<string | null>(busy);
+  const playStateRef = useRef<PlayState>(playState);
+  const recorderStateRef = useRef(recorderState);
+  const transcribingRef = useRef(false);
+  const queuedUtteranceRef = useRef<Blob | null>(null);
+  const partialBusyRef = useRef(false);
+  const lastPartialRef = useRef(0);
+  const voiceSendRef = useRef<(text: string) => Promise<void>>(async () => {});
+  const stackHintRef = useRef("");
   voiceRef.current = voice;
+  busyRef.current = busy;
+  playStateRef.current = playState;
+  recorderStateRef.current = recorderState;
 
   useEffect(() => {
     const player = new VoicePlayer();
     player.onStateChange = setPlayState;
     player.onLevel = (value) => levelBus.emit(value);
     playerRef.current = player;
-    recorderRef.current = new VoiceRecorder();
+    const listener = new LiveListener({
+      onState: (state) => {
+        setRecorderState((current) =>
+          current === "transcribing" ? current : state === "speech" ? "recording" : "idle",
+        );
+      },
+      onSpeechStart: () => {
+        // 用户一开口就打断当前朗读与请求，实现随时插话。
+        speechEnabledRef.current = false;
+        player.stop();
+        if (busyRef.current) abortRef.current?.abort();
+      },
+      onPartial: (blob) => void handlePartial(blob),
+      onUtterance: (blob) => void handleUtterance(blob),
+    });
+    listenerRef.current = listener;
     void listVoices().then(setVoices).catch(() => {});
     return () => {
       player.stop();
-      recorderRef.current?.release();
+      listener.stop();
+      abortRef.current?.abort();
       cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
       cameraStreamRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    listenerRef.current?.setSpeaking(playState === "speaking");
+  }, [playState]);
 
   useEffect(() => {
     localStorage.setItem("yaya.voice", voice);
@@ -131,19 +166,27 @@ export function ConversationPage() {
   }, [load]);
 
   async function run(label: string, action: () => Promise<unknown>) {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     setBusy(label);
     setStreamText("");
     streamRef.current = "";
     setError(null);
     try {
       await action();
+      if (controller.signal.aborted) return;
       await load();
     } catch (exc) {
+      if (controller.signal.aborted) return;
       const message = exc instanceof Error ? exc.message : "操作失败";
       setError(`${message}，请稍后再试`);
     } finally {
-      setBusy(null);
-      setStreamText("");
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setBusy(null);
+        setStreamText("");
+      }
     }
   }
 
@@ -167,6 +210,7 @@ export function ConversationPage() {
       `/api/conversations/${id}/questions`,
       difficulty ? { difficulty } : {},
       onDelta,
+      abortRef.current?.signal,
     );
   }
 
@@ -188,6 +232,7 @@ export function ConversationPage() {
   const streamingComment = extractPartialField(streamText, "comment");
 
   const stackHint = detail?.conversation.title ?? "";
+  stackHintRef.current = stackHint;
 
   function startSpeech(): void {
     speechEnabledRef.current = true;
@@ -211,7 +256,7 @@ export function ConversationPage() {
       captured += delta;
       onDelta(delta);
       streamer.push(delta);
-    });
+    }, abortRef.current?.signal);
     streamer.flush();
     return captured;
   }
@@ -243,7 +288,7 @@ export function ConversationPage() {
         streamer.push(comment.slice(heard));
         heard = comment.length;
       }
-    });
+    }, abortRef.current?.signal);
     streamer.flush();
     const answer = final.answer as { verdict?: string; comment?: string } | undefined;
     if (answer?.verdict && !verdictEmitted) {
@@ -264,38 +309,93 @@ export function ConversationPage() {
     }
     await voiceAnswer(current, text);
   }
+  voiceSendRef.current = voiceSend;
 
-  async function handleMic() {
-    const recorder = recorderRef.current;
-    const player = playerRef.current;
-    if (!recorder || !player) return;
-    if (recorderState === "recording") {
-      setRecorderState("transcribing");
-      try {
-        const blob = await recorder.stop();
-        const text = (await transcribe(blob, stackHint)).trim();
-        if (!text) {
-          setError("没有听清，请再说一次");
-          return;
-        }
-        await voiceSend(text);
-      } catch (exc) {
-        setError(exc instanceof Error ? exc.message : "语音识别失败，请重试");
-      } finally {
-        setRecorderState("idle");
-      }
+  async function handleUtterance(blob: Blob) {
+    if (transcribingRef.current) {
+      queuedUtteranceRef.current = blob;
       return;
     }
-    speechEnabledRef.current = false;
-    player.stop();
+    transcribingRef.current = true;
+    setLiveText("");
+    setRecorderState("transcribing");
     try {
-      await recorder.start();
-      setRecorderState("recording");
-      setError(null);
-    } catch {
-      setError("麦克风不可用，可以继续用文字输入");
+      let pending: Blob | null = blob;
+      while (pending) {
+        const text = (await transcribe(pending, stackHintRef.current)).trim();
+        if (text) await voiceSendRef.current(text);
+        else setError("没有听清，请再说一次");
+        pending = queuedUtteranceRef.current;
+        queuedUtteranceRef.current = null;
+      }
+    } catch (exc) {
+      if (!(exc instanceof DOMException && exc.name === "AbortError")) {
+        setError(exc instanceof Error ? exc.message : "语音识别失败，请重试");
+      }
+    } finally {
+      transcribingRef.current = false;
+      setRecorderState("idle");
     }
   }
+
+  async function handlePartial(blob: Blob) {
+    if (partialBusyRef.current) return;
+    if (playStateRef.current !== "idle" || busyRef.current) return;
+    const now = performance.now();
+    if (now - lastPartialRef.current < 1500) return;
+    lastPartialRef.current = now;
+    partialBusyRef.current = true;
+    try {
+      const text = (await transcribe(blob, stackHintRef.current)).trim();
+      if (text && recorderStateRef.current === "recording") setLiveText(text);
+    } catch {
+      // 临时识别失败不影响正式结果。
+    } finally {
+      partialBusyRef.current = false;
+    }
+  }
+
+  async function startListening() {
+    try {
+      await listenerRef.current?.start();
+      setMicOn(true);
+      setError(null);
+    } catch (exc) {
+      setMicOn(false);
+      const denied = exc instanceof DOMException && exc.name === "NotAllowedError";
+      setError(
+        denied
+          ? "麦克风未授权，请在地址栏允许麦克风后重试"
+          : exc instanceof Error
+            ? exc.message
+            : "麦克风不可用，可以继续用文字输入",
+      );
+    }
+  }
+
+  function toggleMic() {
+    if (micOn) {
+      listenerRef.current?.stop();
+      setMicOn(false);
+      setLiveText("");
+      setRecorderState("idle");
+      return;
+    }
+    void startListening();
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+    navigator.permissions
+      ?.query({ name: "microphone" as PermissionName })
+      .then((status) => {
+        if (!cancelled && status.state === "granted") void startListening();
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   async function enableCamera(): Promise<void> {
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -323,13 +423,7 @@ export function ConversationPage() {
     setCallSeconds(0);
     setSheetOpen(false);
     void enableCamera();
-    // 通话形态下顺手完成麦克风授权，避免第一次说话才弹权限框。
-    if (navigator.mediaDevices) {
-      navigator.mediaDevices
-        .getUserMedia({ audio: true })
-        .then((stream) => stream.getTracks().forEach((track) => track.stop()))
-        .catch(() => {});
-    }
+    if (!micOn) void startListening();
   }
 
   function endCall() {
@@ -357,15 +451,14 @@ export function ConversationPage() {
     }
   }, [callMode, cameraOn]);
 
-  const micDisabled = busy !== null || recorderState === "transcribing";
   const statusHint = !detail
     ? "正在加载页面…"
     : scoping
-      ? "说说你这次学了什么"
+      ? "直接说出你这次学了什么"
       : mode === "答疑"
-        ? "点一下麦克风提问"
+        ? "直接说出你的问题"
         : current && !currentAnswer?.verdict && !current.skipped
-          ? "点一下，说出你的理解"
+          ? "直接说出你的理解"
           : "这题已完成，可以换一题或问问题";
   const lastAssistant =
     detail?.messages.filter((message) => message.role === "assistant" && message.kind === "text").at(-1)
@@ -429,9 +522,10 @@ export function ConversationPage() {
           }}
           playState={playState}
           recorderState={recorderState}
-          micDisabled={micDisabled}
+          micOn={micOn}
+          liveText={liveText}
           statusHint={statusHint}
-          onToggleMic={() => void handleMic()}
+          onToggleMic={toggleMic}
           onStopSpeaking={() => {
             speechEnabledRef.current = false;
             playerRef.current?.stop();
@@ -513,6 +607,7 @@ export function ConversationPage() {
                       `/api/conversations/${id}/scope/confirm`,
                       undefined,
                       onDelta,
+                      abortRef.current?.signal,
                     );
                     speakQuestion(final);
                   })
@@ -641,6 +736,7 @@ export function ConversationPage() {
                           heard = content.length;
                         }
                       },
+                      abortRef.current?.signal,
                     );
                     streamer.flush();
                   })
@@ -810,7 +906,8 @@ export function ConversationPage() {
           }}
           playState={playState}
           recorderState={recorderState}
-          micDisabled={micDisabled}
+          micOn={micOn}
+          liveText={liveText}
           statusHint={statusHint}
           caption={caption}
           seconds={callSeconds}
@@ -818,7 +915,7 @@ export function ConversationPage() {
           cameraBlocked={cameraBlocked}
           videoRef={videoRef}
           onToggleCamera={toggleCamera}
-          onToggleMic={() => void handleMic()}
+          onToggleMic={toggleMic}
           onStopSpeaking={() => {
             speechEnabledRef.current = false;
             playerRef.current?.stop();

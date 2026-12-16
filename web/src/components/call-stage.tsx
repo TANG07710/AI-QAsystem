@@ -1,4 +1,4 @@
-import { Camera, CameraOff, Loader2, Mic, PhoneOff, Square, VolumeX } from "lucide-react";
+import { Camera, CameraOff, Loader2, Mic, MicOff, PhoneOff, VolumeX } from "lucide-react";
 import type { RefObject } from "react";
 import { cn } from "../lib/cn";
 import type { PlayState, Voice } from "../lib/speech";
@@ -12,7 +12,8 @@ interface CallStageProps {
   onVoiceChange: (voice: string) => void;
   playState: PlayState;
   recorderState: RecorderState;
-  micDisabled: boolean;
+  micOn: boolean;
+  liveText: string;
   statusHint: string;
   caption: string;
   seconds: number;
@@ -37,7 +38,8 @@ export function CallStage({
   onVoiceChange,
   playState,
   recorderState,
-  micDisabled,
+  micOn,
+  liveText,
   statusHint,
   caption,
   seconds,
@@ -55,12 +57,14 @@ export function CallStage({
       ? "聆听中"
       : recorderState === "transcribing"
         ? "识别中"
-        : playState === "speaking"
-          ? "说话"
-          : playState === "loading"
-            ? "思考中"
-            : "待机";
-  const active = recorderState !== "idle" || playState !== "idle";
+        : !micOn
+          ? "已暂停聆听"
+          : playState === "speaking"
+            ? "说话"
+            : playState === "loading"
+              ? "思考中"
+              : statusHint;
+  const active = (micOn && recorderState !== "idle") || playState !== "idle";
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-[#eeecfa]">
@@ -98,8 +102,13 @@ export function CallStage({
         <p className="mt-4 text-lg font-semibold text-slate-900">鸭鸭老师</p>
         <p className="mt-0.5 text-xs text-slate-500">技术导师</p>
         <p className={cn("mt-2 text-sm font-medium", active ? "text-orange-500" : "text-slate-400")}>
-          {status === "待机" ? statusHint : status}
+          {status}
         </p>
+        {recorderState === "recording" && liveText ? (
+          <p className="mt-1 line-clamp-2 max-w-md px-6 text-center text-xs text-slate-500">
+            {liveText}
+          </p>
+        ) : null}
 
         <div className="absolute bottom-1 right-3 w-28 overflow-hidden rounded-xl bg-slate-900/90 shadow-lg ring-1 ring-black/10 sm:bottom-2 sm:right-5 sm:w-44">
           <div className="relative aspect-[4/3]">
@@ -169,22 +178,23 @@ export function CallStage({
         </div>
         <button
           type="button"
-          aria-label={recorderState === "recording" ? "结束录音" : "开始录音"}
-          disabled={micDisabled}
+          aria-label={micOn ? "暂停聆听" : "开始聆听"}
           className={cn(
             "flex h-14 w-14 shrink-0 items-center justify-center rounded-full shadow-lg transition",
             recorderState === "recording"
               ? "bg-rose-500 text-white shadow-rose-500/30"
-              : "bg-slate-900 text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:bg-slate-300",
+              : micOn
+                ? "bg-slate-900 text-white hover:bg-slate-700"
+                : "bg-white text-slate-500 ring-1 ring-slate-900/10 hover:text-slate-900",
           )}
           onClick={onToggleMic}
         >
-          {recorderState === "recording" ? (
-            <Square className="h-5 w-5 animate-pulse" />
-          ) : recorderState === "transcribing" ? (
+          {recorderState === "transcribing" ? (
             <Loader2 className="h-5 w-5 animate-spin" />
+          ) : micOn ? (
+            <Mic className={cn("h-5 w-5", recorderState === "recording" && "animate-pulse")} />
           ) : (
-            <Mic className="h-5 w-5" />
+            <MicOff className="h-5 w-5" />
           )}
         </button>
         <button
