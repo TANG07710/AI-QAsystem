@@ -2,7 +2,7 @@ import { Loader2, Mic, Square, Video, VolumeX } from "lucide-react";
 import { useEffect, useState } from "react";
 import { cn } from "../lib/cn";
 import { levelBus, type PlayState, type Voice } from "../lib/speech";
-import { DuckAvatar } from "./duck-avatar";
+import { OrbAvatar } from "./orb-avatar";
 
 type RecorderState = "idle" | "recording" | "transcribing";
 
@@ -58,10 +58,9 @@ export function TutorStage({
   return (
     <section className="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200">
       <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-stretch">
-        <DuckAvatar
-          speaking={speaking}
-          className="mx-auto h-56 w-44 shrink-0 rounded-xl bg-slate-100 sm:mx-0"
-        />
+        <div className="flex h-56 w-full shrink-0 items-center justify-center rounded-xl bg-[#eeecfa] sm:w-52">
+          <OrbAvatar speaking={speaking} className="h-36 w-36" />
+        </div>
 
         <div className="flex min-w-0 flex-1 flex-col gap-3">
           <div>

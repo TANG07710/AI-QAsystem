@@ -1,8 +1,8 @@
-import { Camera, CameraOff, ChevronLeft, Loader2, Mic, Square, Video, VolumeX } from "lucide-react";
+import { Camera, CameraOff, Loader2, Mic, PhoneOff, Square, VolumeX } from "lucide-react";
 import type { RefObject } from "react";
 import { cn } from "../lib/cn";
 import type { PlayState, Voice } from "../lib/speech";
-import { DuckAvatar } from "./duck-avatar";
+import { OrbAvatar } from "./orb-avatar";
 
 type RecorderState = "idle" | "recording" | "transcribing";
 
@@ -14,6 +14,7 @@ interface CallStageProps {
   recorderState: RecorderState;
   micDisabled: boolean;
   statusHint: string;
+  caption: string;
   seconds: number;
   cameraOn: boolean;
   cameraBlocked: boolean;
@@ -38,6 +39,7 @@ export function CallStage({
   recorderState,
   micDisabled,
   statusHint,
+  caption,
   seconds,
   cameraOn,
   cameraBlocked,
@@ -50,133 +52,114 @@ export function CallStage({
   const speaking = playState === "speaking";
   const status =
     recorderState === "recording"
-      ? "正在听你说"
+      ? "聆听中"
       : recorderState === "transcribing"
-        ? "识别中…"
+        ? "识别中"
         : playState === "speaking"
-          ? "鸭鸭老师正在讲解"
+          ? "说话"
           : playState === "loading"
-            ? "正在组织声音…"
-            : statusHint;
+            ? "思考中"
+            : "待机";
+  const active = recorderState !== "idle" || playState !== "idle";
 
   return (
-    <div className="relative flex min-h-0 flex-1 overflow-hidden bg-slate-950">
-      <div className="relative h-full w-1/2 overflow-hidden">
-        <DuckAvatar
-          speaking={speaking}
-          fit="cover"
-          ring={false}
-          objectPosition="50% 26%"
-          className="absolute inset-0"
-        />
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/5 to-slate-950/55" />
+    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-[#eeecfa]">
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            "radial-gradient(ellipse 60% 46% at 50% 46%, rgba(255,164,128,0.18), rgba(238,236,250,0) 70%)",
+        }}
+      />
 
-        <div className="absolute inset-x-0 bottom-4 flex flex-col items-center gap-2 px-3">
-          <p className="rounded-full bg-black/45 px-3 py-0.5 text-xs text-white/80 backdrop-blur">
-            {recorderState === "recording" ? "正在录音，点一下结束" : "点一下说话"}
-          </p>
-          <button
-            type="button"
-            aria-label={recorderState === "recording" ? "结束录音" : "开始录音"}
-            disabled={micDisabled}
-            className={cn(
-              "flex h-16 w-16 items-center justify-center rounded-full shadow-lg transition",
-              recorderState === "recording"
-                ? "bg-rose-600 text-white shadow-rose-500/30"
-                : "bg-white text-slate-900 hover:bg-white/90 disabled:cursor-not-allowed disabled:bg-white/40",
-            )}
-            onClick={onToggleMic}
-          >
-            {recorderState === "recording" ? (
-              <Square className="h-5 w-5 animate-pulse" />
-            ) : recorderState === "transcribing" ? (
-              <Loader2 className="h-5 w-5 animate-spin" />
-            ) : (
-              <Mic className="h-6 w-6" />
-            )}
-          </button>
-          {playState !== "idle" ? (
-            <button
-              type="button"
-              className="inline-flex items-center gap-1 text-xs text-white/70 transition hover:text-white"
-              onClick={onStopSpeaking}
-            >
-              <VolumeX className="h-3.5 w-3.5" />
-              停止朗读
-            </button>
-          ) : null}
+      <div className="relative flex items-start justify-between gap-3 px-4 pb-2 pt-4">
+        <div className="min-w-0">
+          <p className="truncate text-base font-semibold text-slate-900">鸭鸭老师</p>
+          <p className="truncate text-xs text-slate-500">鸭鸭学习助手 · 技术导师</p>
         </div>
-      </div>
-
-      <div className="relative h-full w-1/2 overflow-hidden bg-slate-900 ring-1 ring-white/10">
-        {cameraOn ? (
-          <video
-            ref={videoRef}
-            autoPlay
-            playsInline
-            muted
-            className="h-full w-full -scale-x-100 object-cover"
-          />
-        ) : (
-          <div className="flex h-full flex-col items-center justify-center gap-3 px-4 text-center">
-            {cameraBlocked ? (
-              <CameraOff className="h-7 w-7 text-white/40" />
-            ) : (
-              <Video className="h-7 w-7 text-white/40" />
-            )}
-            <p className="text-xs text-white/60">
-              {cameraBlocked ? "摄像头不可用，已切换为语音通话" : "摄像头已关闭"}
-            </p>
-            {cameraBlocked ? null : (
-              <button
-                type="button"
-                className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-xs font-medium text-white backdrop-blur transition hover:bg-white/25"
-                onClick={onToggleCamera}
-              >
-                <Camera className="h-3.5 w-3.5" />
-                开启摄像头
-              </button>
-            )}
-          </div>
-        )}
-        {cameraOn ? (
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="rounded-full bg-white/70 px-2.5 py-1 text-xs font-medium tabular-nums text-slate-600 ring-1 ring-slate-900/5">
+            {formatDuration(seconds)}
+          </span>
           <button
             type="button"
-            aria-label="关闭摄像头"
-            className="absolute bottom-4 right-4 flex h-9 w-9 items-center justify-center rounded-full bg-black/50 text-white transition hover:bg-black/70"
-            onClick={onToggleCamera}
-          >
-            <CameraOff className="h-4 w-4" />
-          </button>
-        ) : null}
-      </div>
-
-      <div className="absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <button
-            type="button"
-            aria-label="退出通话"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/15 text-white backdrop-blur transition hover:bg-white/25"
+            className="inline-flex items-center gap-1.5 rounded-full bg-rose-500 px-3 py-1.5 text-xs font-medium text-white shadow-sm transition hover:bg-rose-600"
             onClick={onExit}
           >
-            <ChevronLeft className="h-5 w-5" />
+            <PhoneOff className="h-3.5 w-3.5" />
+            结束通话
           </button>
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-white">鸭鸭老师</p>
-            <p className="truncate text-xs text-white/70">
-              {status} · {formatDuration(seconds)}
-            </p>
+        </div>
+      </div>
+
+      <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center px-6">
+        <OrbAvatar speaking={speaking} className="h-36 w-36 shrink-0 sm:h-52 sm:w-52" />
+        <p className="mt-4 text-lg font-semibold text-slate-900">鸭鸭老师</p>
+        <p className="mt-0.5 text-xs text-slate-500">技术导师</p>
+        <p className={cn("mt-2 text-sm font-medium", active ? "text-orange-500" : "text-slate-400")}>
+          {status === "待机" ? statusHint : status}
+        </p>
+
+        <div className="absolute bottom-1 right-3 w-28 overflow-hidden rounded-xl bg-slate-900/90 shadow-lg ring-1 ring-black/10 sm:bottom-2 sm:right-5 sm:w-44">
+          <div className="relative aspect-[4/3]">
+            {cameraOn ? (
+              <video
+                ref={videoRef}
+                autoPlay
+                playsInline
+                muted
+                className="h-full w-full -scale-x-100 object-cover"
+              />
+            ) : (
+              <button
+                type="button"
+                aria-label={cameraBlocked ? "摄像头不可用" : "开启摄像头"}
+                disabled={cameraBlocked}
+                className="flex h-full w-full flex-col items-center justify-center gap-1 px-1 text-center disabled:cursor-default"
+                onClick={onToggleCamera}
+              >
+                {cameraBlocked ? (
+                  <CameraOff className="h-4 w-4 text-white/45 sm:h-5 sm:w-5" />
+                ) : (
+                  <Camera className="h-4 w-4 text-white/45 sm:h-5 sm:w-5" />
+                )}
+                <span className="text-[10px] leading-tight text-white/55">
+                  {cameraBlocked ? "摄像头不可用" : "开启摄像头"}
+                </span>
+              </button>
+            )}
+            {cameraOn ? (
+              <button
+                type="button"
+                aria-label="关闭摄像头"
+                className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/50 text-white transition hover:bg-black/70"
+                onClick={onToggleCamera}
+              >
+                <CameraOff className="h-3.5 w-3.5" />
+              </button>
+            ) : null}
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-0.5 rounded-full bg-white/15 p-1 backdrop-blur">
+      </div>
+
+      {caption ? (
+        <p className="relative mx-auto line-clamp-3 max-w-2xl px-6 pb-2 text-center text-sm leading-relaxed text-slate-700">
+          <span className="font-medium text-orange-500">鸭鸭老师：</span>
+          {caption}
+        </p>
+      ) : null}
+
+      <div className="relative flex items-center justify-center gap-3 px-3 pb-4 pt-1">
+        <div className="flex items-center gap-0.5 rounded-full bg-white/80 p-1 ring-1 ring-slate-900/5">
           {voices.map((item) => (
             <button
               key={item.id}
               type="button"
               aria-pressed={voice === item.id}
               className={cn(
-                "rounded-full px-2.5 py-1 text-xs font-medium transition",
-                voice === item.id ? "bg-white text-slate-900" : "text-white/80 hover:text-white",
+                "rounded-full px-2 py-1 text-xs font-medium transition",
+                voice === item.id ? "bg-slate-900 text-white" : "text-slate-500 hover:text-slate-900",
               )}
               onClick={() => onVoiceChange(item.id)}
             >
@@ -184,6 +167,37 @@ export function CallStage({
             </button>
           ))}
         </div>
+        <button
+          type="button"
+          aria-label={recorderState === "recording" ? "结束录音" : "开始录音"}
+          disabled={micDisabled}
+          className={cn(
+            "flex h-14 w-14 shrink-0 items-center justify-center rounded-full shadow-lg transition",
+            recorderState === "recording"
+              ? "bg-rose-500 text-white shadow-rose-500/30"
+              : "bg-slate-900 text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:bg-slate-300",
+          )}
+          onClick={onToggleMic}
+        >
+          {recorderState === "recording" ? (
+            <Square className="h-5 w-5 animate-pulse" />
+          ) : recorderState === "transcribing" ? (
+            <Loader2 className="h-5 w-5 animate-spin" />
+          ) : (
+            <Mic className="h-5 w-5" />
+          )}
+        </button>
+        <button
+          type="button"
+          className={cn(
+            "inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium text-slate-500 ring-1 ring-slate-900/5 transition hover:text-slate-900",
+            playState === "idle" && "invisible",
+          )}
+          onClick={onStopSpeaking}
+        >
+          <VolumeX className="h-3.5 w-3.5" />
+          停止朗读
+        </button>
       </div>
     </div>
   );

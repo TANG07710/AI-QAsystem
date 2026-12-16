@@ -367,6 +367,16 @@ export function ConversationPage() {
         : current && !currentAnswer?.verdict && !current.skipped
           ? "点一下，说出你的理解"
           : "这题已完成，可以换一题或问问题";
+  const lastAssistant =
+    detail?.messages.filter((message) => message.role === "assistant" && message.kind === "text").at(-1)
+      ?.content ?? "";
+  const cleanCaption = (busy === "message" || busy === "answer" || busy === "unlock" ? streamText : lastAssistant)
+    .replace(NOT_COVERED, "")
+    .replace(/```[\s\S]*?```/g, "代码见屏幕。")
+    .replace(/\s+/g, " ")
+    .trim();
+  const caption =
+    cleanCaption.length > 120 ? `…${cleanCaption.slice(-119)}` : cleanCaption;
 
   const modeSwitch = !scoping ? (
     <div className="flex rounded-lg border border-slate-200 bg-white p-0.5">
@@ -802,6 +812,7 @@ export function ConversationPage() {
           recorderState={recorderState}
           micDisabled={micDisabled}
           statusHint={statusHint}
+          caption={caption}
           seconds={callSeconds}
           cameraOn={cameraOn}
           cameraBlocked={cameraBlocked}

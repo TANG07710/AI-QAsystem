@@ -4,7 +4,7 @@ export type PlayState = "idle" | "loading" | "speaking";
 
 const TTS_MAX_CHARS = 280;
 
-/** 播放音量事件总线：口型动画直接订阅它，避免电平走 React 状态导致整页重渲染。 */
+/** 播放音量事件总线：光球与波形动画直接订阅它，避免电平走 React 状态导致整页重渲染。 */
 type LevelListener = (level: number) => void;
 
 class LevelBus {
