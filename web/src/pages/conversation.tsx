@@ -2,6 +2,7 @@ import { ArrowLeft, Lightbulb, Loader2, RefreshCw, Send, SkipForward, Sparkles, 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { EvaluationCard } from "../components/evaluation-card";
+import { CallStage } from "../components/call-stage";
 import { TutorStage } from "../components/tutor-stage";
 import { Badge, Button, Card, Textarea } from "../components/ui";
 import { cn } from "../lib/cn";
@@ -57,8 +58,14 @@ export function ConversationPage() {
   const [playState, setPlayState] = useState<PlayState>("idle");
   const [level, setLevel] = useState(0);
   const [recorderState, setRecorderState] = useState<"idle" | "recording" | "transcribing">("idle");
+  const [callMode, setCallMode] = useState(false);
+  const [callSeconds, setCallSeconds] = useState(0);
+  const [cameraOn, setCameraOn] = useState(false);
+  const [cameraBlocked, setCameraBlocked] = useState(false);
   const playerRef = useRef<VoicePlayer | null>(null);
   const recorderRef = useRef<VoiceRecorder | null>(null);
+  const cameraStreamRef = useRef<MediaStream | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef("");
   const voiceRef = useRef(voice);
   voiceRef.current = voice;
@@ -79,12 +86,29 @@ export function ConversationPage() {
     return () => {
       player.stop();
       recorderRef.current?.release();
+      cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
+      cameraStreamRef.current = null;
     };
   }, []);
 
   useEffect(() => {
     localStorage.setItem("yaya.voice", voice);
   }, [voice]);
+
+  useEffect(() => {
+    if (!callMode) return;
+    const timer = setInterval(() => setCallSeconds((value) => value + 1), 1000);
+    return () => clearInterval(timer);
+  }, [callMode]);
+
+  useEffect(() => {
+    if (!callMode) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") endCall();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [callMode]);
 
   const speak = useCallback((text: string | null | undefined) => {
     if (!text) return;
@@ -241,6 +265,64 @@ export function ConversationPage() {
     }
   }
 
+  async function enableCamera(): Promise<void> {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraBlocked(true);
+      setCameraOn(false);
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user", width: { ideal: 960 }, height: { ideal: 720 } },
+        audio: false,
+      });
+      cameraStreamRef.current = stream;
+      setCameraOn(true);
+      setCameraBlocked(false);
+      if (videoRef.current) videoRef.current.srcObject = stream;
+    } catch {
+      setCameraBlocked(true);
+      setCameraOn(false);
+    }
+  }
+
+  function startCall() {
+    setCallMode(true);
+    setCallSeconds(0);
+    void enableCamera();
+    // 通话形态下顺手完成麦克风授权，避免第一次说话才弹权限框。
+    if (navigator.mediaDevices) {
+      navigator.mediaDevices
+        .getUserMedia({ audio: true })
+        .then((stream) => stream.getTracks().forEach((track) => track.stop()))
+        .catch(() => {});
+    }
+  }
+
+  function endCall() {
+    playerRef.current?.stop();
+    cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
+    cameraStreamRef.current = null;
+    setCameraOn(false);
+    setCallMode(false);
+  }
+
+  function toggleCamera() {
+    if (cameraOn) {
+      cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
+      cameraStreamRef.current = null;
+      setCameraOn(false);
+      return;
+    }
+    void enableCamera();
+  }
+
+  useEffect(() => {
+    if (callMode && cameraOn && videoRef.current && cameraStreamRef.current) {
+      videoRef.current.srcObject = cameraStreamRef.current;
+    }
+  }, [callMode, cameraOn]);
+
   const micDisabled = busy !== null || recorderState === "transcribing";
   const statusHint = !detail
     ? "正在加载页面…"
@@ -252,72 +334,65 @@ export function ConversationPage() {
           ? "点一下，说出你的理解"
           : "这题已完成，可以换一题或问问题";
 
-  return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-6">
-      <Link
-        to={detail ? `/stacks/${detail.conversation.tech_stack_id}` : "/"}
-        className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-900"
-      >
-        <ArrowLeft className="h-4 w-4" />
-        返回技术栈
-      </Link>
+  const modeSwitch = !scoping ? (
+    <div className="flex rounded-lg border border-slate-200 bg-white p-0.5">
+      {(["考察", "答疑"] as const).map((item) => (
+        <button
+          key={item}
+          type="button"
+          aria-pressed={mode === item}
+          className={cn(
+            "rounded-md px-3 py-1 text-sm font-medium transition",
+            mode === item ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100",
+          )}
+          onClick={() => setMode(item)}
+        >
+          {item}
+        </button>
+      ))}
+    </div>
+  ) : null;
 
-      <header className="flex items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold">{detail?.conversation.title || "对话"}</h1>
-        <div className="flex items-center gap-3">
-          {!scoping ? (
-            <div className="flex rounded-lg border border-slate-200 bg-white p-0.5">
-              {(["考察", "答疑"] as const).map((item) => (
-                <button
-                  key={item}
-                  type="button"
-                  aria-pressed={mode === item}
-                  className={cn(
-                    "rounded-md px-3 py-1 text-sm font-medium transition",
-                    mode === item ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100",
-                  )}
-                  onClick={() => setMode(item)}
-                >
-                  {item}
-                </button>
-              ))}
-            </div>
-          ) : null}
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={!detail || busy !== null}
-            onClick={() =>
-              void run("evaluate", async () => {
-                const result = await api.createEvaluation(detail!.conversation.tech_stack_id);
-                setEvaluation(result);
-                speak(`${result.label}。${result.advice.review ?? ""}`);
-              })
-            }
-          >
-            <Sparkles className="h-4 w-4" />
-            评估一下
-          </Button>
-        </div>
-      </header>
+  const evaluateButton = (
+    <Button
+      variant="secondary"
+      size="sm"
+      disabled={!detail || busy !== null}
+      onClick={() =>
+        void run("evaluate", async () => {
+          const result = await api.createEvaluation(detail!.conversation.tech_stack_id);
+          setEvaluation(result);
+          speak(`${result.label}。${result.advice.review ?? ""}`);
+        })
+      }
+    >
+      <Sparkles className="h-4 w-4" />
+      评估一下
+    </Button>
+  );
 
+  const body = (
+    <>
       {error ? <p className="text-sm text-rose-600">{error}</p> : null}
 
-      <TutorStage
-        voices={voices}
-        voice={voice}
-        onVoiceChange={(next) => {
-          setVoice(next);
-          playerRef.current?.stop();
-        }}
-        level={level}
-        playState={playState}
-        recorderState={recorderState}
-        micDisabled={micDisabled}
-        statusHint={statusHint}
-        onToggleMic={() => void handleMic()}
-        onStopSpeaking={() => playerRef.current?.stop()}
-      />
+      {callMode ? null : (
+        <TutorStage
+          voices={voices}
+          voice={voice}
+          onVoiceChange={(next) => {
+            setVoice(next);
+            playerRef.current?.stop();
+          }}
+          level={level}
+          playState={playState}
+          recorderState={recorderState}
+          micDisabled={micDisabled}
+          statusHint={statusHint}
+          onToggleMic={() => void handleMic()}
+          onStopSpeaking={() => playerRef.current?.stop()}
+          onStartCall={startCall}
+        />
+      )}
 
       {scoping || mode === "答疑" ? (
         <section className="space-y-3">
@@ -679,6 +754,71 @@ export function ConversationPage() {
       ) : null}
 
       {evaluation ? <EvaluationCard evaluation={evaluation} /> : null}
+    </>
+  );
+
+  if (callMode) {
+    return (
+      <div className="fixed inset-0 z-50 flex h-[100dvh] flex-col bg-slate-950">
+        <CallStage
+          voices={voices}
+          voice={voice}
+          onVoiceChange={(next) => {
+            setVoice(next);
+            playerRef.current?.stop();
+          }}
+          level={level}
+          playState={playState}
+          recorderState={recorderState}
+          micDisabled={micDisabled}
+          statusHint={statusHint}
+          seconds={callSeconds}
+          cameraOn={cameraOn}
+          cameraBlocked={cameraBlocked}
+          videoRef={videoRef}
+          onToggleCamera={toggleCamera}
+          onToggleMic={() => void handleMic()}
+          onStopSpeaking={() => playerRef.current?.stop()}
+          onExit={endCall}
+        />
+        <div className="max-h-[46dvh] shrink-0 overflow-y-auto rounded-t-2xl bg-slate-50 px-3 pb-6 pt-2 shadow-[0_-10px_30px_rgba(0,0,0,0.35)] sm:px-4">
+          <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-slate-300" />
+          <div className="mx-auto flex max-w-3xl flex-col gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="truncate text-sm font-semibold text-slate-700">
+                {detail?.conversation.title || "对话"}
+              </h2>
+              <div className="flex items-center gap-2">
+                {modeSwitch}
+                {evaluateButton}
+              </div>
+            </div>
+            {body}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto flex max-w-3xl flex-col gap-6">
+      <Link
+        to={detail ? `/stacks/${detail.conversation.tech_stack_id}` : "/"}
+        className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-900"
+      >
+        <ArrowLeft className="h-4 w-4" />
+        返回技术栈
+      </Link>
+
+      <header className="flex items-center justify-between gap-3">
+        <h1 className="text-xl font-semibold">{detail?.conversation.title || "对话"}</h1>
+        <div className="flex items-center gap-3">
+          {modeSwitch}
+          {evaluateButton}
+        </div>
+      </header>
+
+      {body}
     </div>
   );
 }

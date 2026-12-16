@@ -1,6 +1,7 @@
-import { Loader2, Mic, Square, VolumeX } from "lucide-react";
+import { Loader2, Mic, Square, Video, VolumeX } from "lucide-react";
 import { cn } from "../lib/cn";
 import type { PlayState, Voice } from "../lib/speech";
+import { DuckAvatar } from "./duck-avatar";
 
 type RecorderState = "idle" | "recording" | "transcribing";
 
@@ -15,6 +16,7 @@ interface TutorStageProps {
   statusHint: string;
   onToggleMic: () => void;
   onStopSpeaking: () => void;
+  onStartCall: () => void;
 }
 
 export function TutorStage({
@@ -28,6 +30,7 @@ export function TutorStage({
   statusHint,
   onToggleMic,
   onStopSpeaking,
+  onStartCall,
 }: TutorStageProps) {
   const speaking = playState === "speaking";
   const status =
@@ -44,34 +47,11 @@ export function TutorStage({
   return (
     <section className="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200">
       <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-stretch">
-        <div className="relative mx-auto h-56 w-44 shrink-0 overflow-hidden rounded-xl bg-slate-100 sm:mx-0">
-          <img
-            src="/tutor/tutor-idle.jpg"
-            alt="鸭鸭老师"
-            className={cn(
-              "absolute inset-0 h-full w-full object-cover object-top transition-opacity duration-100",
-              speaking ? "animate-[speak-bob_1.6s_ease-in-out_infinite]" : "animate-[breathe_5s_ease-in-out_infinite]",
-              speaking && level > 0.08 ? "opacity-0" : "opacity-100",
-            )}
-          />
-          <img
-            src="/tutor/tutor-talk.jpg"
-            alt=""
-            aria-hidden
-            className={cn(
-              "absolute inset-0 h-full w-full object-cover object-top transition-opacity duration-100",
-              speaking ? "animate-[speak-bob_1.6s_ease-in-out_infinite]" : "animate-[breathe_5s_ease-in-out_infinite]",
-              speaking && level > 0.08 ? "opacity-100" : "opacity-0",
-            )}
-          />
-          <div
-            className={cn(
-              "pointer-events-none absolute inset-0 rounded-xl ring-2 ring-sky-400/70 transition-opacity duration-150",
-              speaking && "animate-[ring-pulse_1.2s_ease-in-out_infinite]",
-            )}
-            style={{ opacity: speaking ? 0.25 + level * 0.75 : 0 }}
-          />
-        </div>
+        <DuckAvatar
+          speaking={speaking}
+          level={level}
+          className="mx-auto h-56 w-44 shrink-0 rounded-xl bg-slate-100 sm:mx-0"
+        />
 
         <div className="flex min-w-0 flex-1 flex-col gap-3">
           <div>
@@ -147,6 +127,14 @@ export function TutorStage({
                 </button>
               ) : null}
             </div>
+            <button
+              type="button"
+              className="ml-auto inline-flex items-center gap-1.5 rounded-full bg-sky-600 px-3.5 py-2 text-xs font-medium text-white transition hover:bg-sky-500"
+              onClick={onStartCall}
+            >
+              <Video className="h-4 w-4" />
+              视频对话
+            </button>
           </div>
         </div>
       </div>
