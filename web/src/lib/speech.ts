@@ -4,6 +4,69 @@ export type PlayState = "idle" | "loading" | "speaking";
 
 const TTS_MAX_CHARS = 280;
 
+/** 播放音量事件总线：口型动画直接订阅它，避免电平走 React 状态导致整页重渲染。 */
+type LevelListener = (level: number) => void;
+
+class LevelBus {
+  private listeners = new Set<LevelListener>();
+
+  subscribe(listener: LevelListener): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  emit(level: number): void {
+    for (const listener of this.listeners) listener(level);
+  }
+}
+
+export const levelBus = new LevelBus();
+
+const BOUNDARIES = new Set(["。", "！", "？", "!", "?", "；", ";", "\n"]);
+
+/** 把流式文本增量喂进来，凑齐一句就回调一次，让朗读和生成并行。 */
+export class SentenceStreamer {
+  private buffer = "";
+
+  constructor(private readonly onSentence: (sentence: string) => void) {}
+
+  push(delta: string): void {
+    this.buffer += delta;
+    this.drain(false);
+  }
+
+  flush(): void {
+    this.drain(true);
+  }
+
+  private drain(final: boolean): void {
+    let text = this.buffer;
+    const fence = text.lastIndexOf("```");
+    if (fence >= 0) {
+      const before = text.slice(0, fence);
+      const closed = text.indexOf("```", fence + 3) >= 0;
+      if ((before.match(/```/g) ?? []).length % 2 === 1 && !closed) {
+        text = before;
+      }
+    }
+    let cut = -1;
+    for (let index = 0; index < text.length; index += 1) {
+      if (BOUNDARIES.has(text[index])) cut = index;
+    }
+    if (final && this.buffer.trim()) {
+      this.buffer = "";
+      for (const sentence of splitSentences(text)) this.onSentence(sentence);
+      return;
+    }
+    if (cut < 0) return;
+    const ready = text.slice(0, cut + 1);
+    this.buffer = this.buffer.slice(ready.length);
+    for (const sentence of splitSentences(ready)) this.onSentence(sentence);
+  }
+}
+
 function authRedirect(response: Response): void {
   if (response.status === 401) {
     window.location.href = "/api/auth/login";
@@ -54,6 +117,7 @@ export class VoicePlayer {
   private analyser: AnalyserNode | null = null;
   private frame = 0;
   private generation = 0;
+  private pumping = false;
 
   onStateChange: (state: PlayState) => void = () => {};
   onLevel: (level: number) => void = () => {};
@@ -62,29 +126,56 @@ export class VoicePlayer {
     return this.queue.length > 0 || this.audio !== null;
   }
 
+  /** 一次性朗读整段文本（会打断当前播放）。 */
   async speak(text: string, voice: string): Promise<void> {
     this.stop();
+    this.enqueue(text, voice);
+  }
+
+  /** 追加朗读文本：播放中调用会续在后面，不会打断当前句子。 */
+  enqueue(text: string, voice: string): void {
     const sentences = splitSentences(text);
     if (sentences.length === 0) return;
-    this.queue = sentences;
     this.voice = voice;
-    this.generation += 1;
-    const mine = this.generation;
-    this.onStateChange("loading");
-
-    let upcoming: Promise<Blob | null> | null = this.fetchSentence(this.queue.shift()!);
-
-    while (upcoming) {
-      if (mine !== this.generation) return;
-      const blob = await upcoming;
-      if (mine !== this.generation) return;
-      upcoming = this.queue.length > 0 ? this.fetchSentence(this.queue.shift()!) : null;
-      if (!blob) break;
-      await this.play(blob, mine);
+    this.queue.push(...sentences);
+    if (!this.pumping) {
+      this.generation += 1;
+      const mine = this.generation;
+      this.pumping = true;
+      this.onStateChange(this.audio ? "speaking" : "loading");
+      void this.pump(mine);
     }
-    if (mine === this.generation) {
-      this.onStateChange("idle");
-      this.onLevel(0);
+  }
+
+  private async pump(mine: number): Promise<void> {
+    try {
+      let upcoming: Promise<Blob | null> | null =
+        this.queue.length > 0 ? this.fetchSentence(this.queue.shift()!) : null;
+      while (mine === this.generation) {
+        if (!upcoming) {
+          if (this.queue.length === 0) break;
+          upcoming = this.fetchSentence(this.queue.shift()!);
+        }
+        const awaiting = upcoming;
+        upcoming = this.queue.length > 0 ? this.fetchSentence(this.queue.shift()!) : null;
+        const blob = await awaiting;
+        if (mine !== this.generation) return;
+        if (blob) await this.play(blob, mine);
+      }
+      if (mine === this.generation) {
+        this.onStateChange("idle");
+        this.onLevel(0);
+      }
+    } finally {
+      if (mine === this.generation) {
+        this.pumping = false;
+        if (this.queue.length > 0 && !this.audio) {
+          this.generation += 1;
+          const next = this.generation;
+          this.pumping = true;
+          void this.pump(next);
+        }
+      }
     }
   }
 
@@ -110,6 +201,8 @@ export class VoicePlayer {
     return new Promise((resolve) => {
       const url = URL.createObjectURL(blob);
       const audio = new Audio(url);
+      audio.playbackRate = 1.2;
+      audio.preservesPitch = true;
       this.audio = audio;
       this.onStateChange("speaking");
       this.attachAnalyser(audio);
@@ -156,6 +249,7 @@ export class VoicePlayer {
   stop(): void {
     this.generation += 1;
     this.queue = [];
+    this.pumping = false;
     if (this.audio) {
       this.audio.pause();
       this.audio.src = "";

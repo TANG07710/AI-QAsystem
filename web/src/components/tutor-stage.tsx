@@ -1,6 +1,7 @@
 import { Loader2, Mic, Square, Video, VolumeX } from "lucide-react";
+import { useEffect, useState } from "react";
 import { cn } from "../lib/cn";
-import type { PlayState, Voice } from "../lib/speech";
+import { levelBus, type PlayState, type Voice } from "../lib/speech";
 import { DuckAvatar } from "./duck-avatar";
 
 type RecorderState = "idle" | "recording" | "transcribing";
@@ -9,7 +10,6 @@ interface TutorStageProps {
   voices: Voice[];
   voice: string;
   onVoiceChange: (voice: string) => void;
-  level: number;
   playState: PlayState;
   recorderState: RecorderState;
   micDisabled: boolean;
@@ -23,7 +23,6 @@ export function TutorStage({
   voices,
   voice,
   onVoiceChange,
-  level,
   playState,
   recorderState,
   micDisabled,
@@ -33,6 +32,18 @@ export function TutorStage({
   onStartCall,
 }: TutorStageProps) {
   const speaking = playState === "speaking";
+  const [wave, setWave] = useState(0);
+
+  useEffect(() => {
+    let last = 0;
+    return levelBus.subscribe((value) => {
+      const now = performance.now();
+      if (now - last < 80) return;
+      last = now;
+      setWave(value);
+    });
+  }, []);
+
   const status =
     recorderState === "recording"
       ? "正在录音，点一下结束"
@@ -49,7 +60,6 @@ export function TutorStage({
       <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-stretch">
         <DuckAvatar
           speaking={speaking}
-          level={level}
           className="mx-auto h-56 w-44 shrink-0 rounded-xl bg-slate-100 sm:mx-0"
         />
 
@@ -66,7 +76,7 @@ export function TutorStage({
               <span
                 key={index}
                 className={cn("w-1 rounded-full transition-[height]", speaking ? "bg-sky-500" : "bg-slate-200")}
-                style={{ height: `${6 + (speaking ? level * weight * 26 : 2)}px` }}
+                style={{ height: `${6 + (speaking ? wave * weight * 26 : 2)}px` }}
               />
             ))}
           </div>

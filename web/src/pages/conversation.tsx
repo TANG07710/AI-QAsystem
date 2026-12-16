@@ -17,8 +17,10 @@ import {
   type QuestionDetail,
 } from "../lib/api";
 import {
+  SentenceStreamer,
   VoicePlayer,
   VoiceRecorder,
+  levelBus,
   listVoices,
   transcribe,
   type PlayState,
@@ -56,30 +58,25 @@ export function ConversationPage() {
   const [voices, setVoices] = useState<Voice[]>([]);
   const [voice, setVoice] = useState(() => localStorage.getItem("yaya.voice") ?? "vivian");
   const [playState, setPlayState] = useState<PlayState>("idle");
-  const [level, setLevel] = useState(0);
   const [recorderState, setRecorderState] = useState<"idle" | "recording" | "transcribing">("idle");
   const [callMode, setCallMode] = useState(false);
   const [callSeconds, setCallSeconds] = useState(0);
   const [cameraOn, setCameraOn] = useState(false);
   const [cameraBlocked, setCameraBlocked] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const playerRef = useRef<VoicePlayer | null>(null);
   const recorderRef = useRef<VoiceRecorder | null>(null);
   const cameraStreamRef = useRef<MediaStream | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef("");
   const voiceRef = useRef(voice);
+  const speechEnabledRef = useRef(true);
   voiceRef.current = voice;
 
   useEffect(() => {
     const player = new VoicePlayer();
     player.onStateChange = setPlayState;
-    let lastLevelAt = 0;
-    player.onLevel = (value) => {
-      const now = performance.now();
-      if (now - lastLevelAt < 60) return;
-      lastLevelAt = now;
-      setLevel(value);
-    };
+    player.onLevel = (value) => levelBus.emit(value);
     playerRef.current = player;
     recorderRef.current = new VoiceRecorder();
     void listVoices().then(setVoices).catch(() => {});
@@ -192,37 +189,71 @@ export function ConversationPage() {
 
   const stackHint = detail?.conversation.title ?? "";
 
-  function speakMessage(captured: string) {
-    const text = captured.startsWith(NOT_COVERED)
-      ? `资料里没有涉及这个问题。${captured.slice(NOT_COVERED.length).trimStart()}`
-      : captured;
-    speak(text);
+  function startSpeech(): void {
+    speechEnabledRef.current = true;
+    playerRef.current?.stop();
   }
 
   async function messageAction(content: string): Promise<string> {
+    startSpeech();
     let captured = "";
+    let prefixed = false;
+    const streamer = new SentenceStreamer((sentence) => {
+      if (!speechEnabledRef.current) return;
+      const uncovered = !prefixed && captured.startsWith(NOT_COVERED);
+      prefixed = true;
+      playerRef.current?.enqueue(
+        `${uncovered ? "资料里没有涉及这个问题。" : ""}${sentence}`,
+        voiceRef.current,
+      );
+    });
     await streamEvents(`/api/conversations/${id}/messages`, { content }, (delta) => {
       captured += delta;
       onDelta(delta);
+      streamer.push(delta);
     });
+    streamer.flush();
     return captured;
   }
 
   async function voiceMessage(content: string) {
     await run("message", async () => {
-      speakMessage(await messageAction(content));
+      await messageAction(content);
     });
+  }
+
+  async function answerAction(question: QuestionDetail, content: string) {
+    startSpeech();
+    let parsed = "";
+    let verdict = "";
+    let heard = 0;
+    let verdictEmitted = false;
+    const streamer = new SentenceStreamer((sentence) => {
+      if (!speechEnabledRef.current) return;
+      const head = !verdictEmitted && verdict ? `你的回答${verdict}。` : "";
+      if (head) verdictEmitted = true;
+      playerRef.current?.enqueue(head + sentence, voiceRef.current);
+    });
+    const final = await streamEvents(`/api/questions/${question.id}/answers`, { content }, (delta) => {
+      parsed += delta;
+      onDelta(delta);
+      verdict = extractPartialField(parsed, "verdict") ?? verdict;
+      const comment = extractPartialField(parsed, "comment");
+      if (comment && comment.length > heard) {
+        streamer.push(comment.slice(heard));
+        heard = comment.length;
+      }
+    });
+    streamer.flush();
+    const answer = final.answer as { verdict?: string; comment?: string } | undefined;
+    if (answer?.verdict && !verdictEmitted) {
+      playerRef.current?.enqueue(`你的回答${answer.verdict}。`, voiceRef.current);
+    }
   }
 
   async function voiceAnswer(question: QuestionDetail, content: string) {
     await run("answer", async () => {
-      const final = await streamEvents(
-        `/api/questions/${question.id}/answers`,
-        { content },
-        onDelta,
-      );
-      const answer = final.answer as { verdict?: string; comment?: string } | undefined;
-      speak(answer?.verdict ? `你的回答${answer.verdict}。${answer.comment ?? ""}` : answer?.comment);
+      await answerAction(question, content);
     });
   }
 
@@ -255,6 +286,7 @@ export function ConversationPage() {
       }
       return;
     }
+    speechEnabledRef.current = false;
     player.stop();
     try {
       await recorder.start();
@@ -289,6 +321,7 @@ export function ConversationPage() {
   function startCall() {
     setCallMode(true);
     setCallSeconds(0);
+    setSheetOpen(false);
     void enableCamera();
     // 通话形态下顺手完成麦克风授权，避免第一次说话才弹权限框。
     if (navigator.mediaDevices) {
@@ -305,6 +338,7 @@ export function ConversationPage() {
     cameraStreamRef.current = null;
     setCameraOn(false);
     setCallMode(false);
+    setSheetOpen(false);
   }
 
   function toggleCamera() {
@@ -383,13 +417,15 @@ export function ConversationPage() {
             setVoice(next);
             playerRef.current?.stop();
           }}
-          level={level}
           playState={playState}
           recorderState={recorderState}
           micDisabled={micDisabled}
           statusHint={statusHint}
           onToggleMic={() => void handleMic()}
-          onStopSpeaking={() => playerRef.current?.stop()}
+          onStopSpeaking={() => {
+            speechEnabledRef.current = false;
+            playerRef.current?.stop();
+          }}
           onStartCall={startCall}
         />
       )}
@@ -450,10 +486,7 @@ export function ConversationPage() {
               onClick={() =>
                 void run("message", async () => {
                   const content = input.trim();
-                  const captured = await sendWithRestore(setInput, content, () =>
-                    messageAction(content),
-                  );
-                  speakMessage(captured);
+                  await sendWithRestore(setInput, content, () => messageAction(content));
                 })
               }
             >
@@ -564,21 +597,7 @@ export function ConversationPage() {
                 onClick={() =>
                   void run("answer", async () => {
                     const content = draft.trim();
-                    const final = await sendWithRestore(setDraft, content, () =>
-                      streamEvents(
-                        `/api/questions/${current.id}/answers`,
-                        { content },
-                        onDelta,
-                      ),
-                    );
-                    const answer = final.answer as
-                      | { verdict?: string; comment?: string }
-                      | undefined;
-                    speak(
-                      answer?.verdict
-                        ? `你的回答${answer.verdict}。${answer.comment ?? ""}`
-                        : answer?.comment,
-                    );
+                    await sendWithRestore(setDraft, content, () => answerAction(current, content));
                   })
                 }
               >
@@ -593,12 +612,27 @@ export function ConversationPage() {
                 disabled={busy !== null}
                 onClick={() =>
                   void run("unlock", async () => {
-                    const final = await streamEvents(
+                    startSpeech();
+                    let parsed = "";
+                    let heard = 0;
+                    const streamer = new SentenceStreamer((sentence) => {
+                      if (!speechEnabledRef.current) return;
+                      playerRef.current?.enqueue(sentence, voiceRef.current);
+                    });
+                    await streamEvents(
                       `/api/questions/${current.id}/unlock`,
                       undefined,
-                      onDelta,
+                      (delta) => {
+                        parsed += delta;
+                        onDelta(delta);
+                        const content = extractPartialField(parsed, "content");
+                        if (content && content.length > heard) {
+                          streamer.push(content.slice(heard));
+                          heard = content.length;
+                        }
+                      },
                     );
-                    speak(typeof final.content === "string" ? final.content : null);
+                    streamer.flush();
                   })
                 }
               >
@@ -740,10 +774,7 @@ export function ConversationPage() {
             onClick={() =>
               void run("message", async () => {
                 const content = input.trim();
-                const captured = await sendWithRestore(setInput, content, () =>
-                  messageAction(content),
-                );
-                speakMessage(captured);
+                await sendWithRestore(setInput, content, () => messageAction(content));
               })
             }
           >
@@ -767,7 +798,6 @@ export function ConversationPage() {
             setVoice(next);
             playerRef.current?.stop();
           }}
-          level={level}
           playState={playState}
           recorderState={recorderState}
           micDisabled={micDisabled}
@@ -778,23 +808,44 @@ export function ConversationPage() {
           videoRef={videoRef}
           onToggleCamera={toggleCamera}
           onToggleMic={() => void handleMic()}
-          onStopSpeaking={() => playerRef.current?.stop()}
+          onStopSpeaking={() => {
+            speechEnabledRef.current = false;
+            playerRef.current?.stop();
+          }}
           onExit={endCall}
         />
-        <div className="max-h-[46dvh] shrink-0 overflow-y-auto rounded-t-2xl bg-slate-50 px-3 pb-6 pt-2 shadow-[0_-10px_30px_rgba(0,0,0,0.35)] sm:px-4">
-          <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-slate-300" />
-          <div className="mx-auto flex max-w-3xl flex-col gap-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="truncate text-sm font-semibold text-slate-700">
+        <div className="shrink-0 rounded-t-2xl bg-slate-50 shadow-[0_-10px_30px_rgba(0,0,0,0.35)]">
+          <button
+            type="button"
+            aria-expanded={sheetOpen}
+            className="flex w-full flex-col items-center gap-1 px-3 pb-2 pt-2"
+            onClick={() => setSheetOpen((value) => !value)}
+          >
+            <span className="h-1 w-10 rounded-full bg-slate-300" />
+            <span className="flex w-full max-w-3xl items-center justify-between gap-2">
+              <span className="truncate text-sm font-semibold text-slate-700">
                 {detail?.conversation.title || "对话"}
-              </h2>
-              <div className="flex items-center gap-2">
-                {modeSwitch}
-                {evaluateButton}
+              </span>
+              <span className="shrink-0 text-xs text-slate-400">
+                {sheetOpen ? "收起面板" : "展开面板"}
+              </span>
+            </span>
+          </button>
+          {sheetOpen ? (
+            <div className="max-h-[42dvh] overflow-y-auto px-3 pb-6 pt-1 sm:px-4">
+              <div className="mx-auto flex max-w-3xl flex-col gap-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  {modeSwitch}
+                  {evaluateButton}
+                </div>
+                {body}
               </div>
             </div>
-            {body}
-          </div>
+          ) : (
+            <p className="mx-auto max-w-3xl truncate px-4 pb-3 text-xs text-slate-500">
+              {current?.stem ?? statusHint}
+            </p>
+          )}
         </div>
       </div>
     );
