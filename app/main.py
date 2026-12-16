@@ -4,7 +4,16 @@ from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
 
-from app.routers import auth, conversations, job_types, materials, progress, tech_stacks, usage
+from app.routers import (
+    auth,
+    conversations,
+    job_types,
+    materials,
+    progress,
+    speech,
+    tech_stacks,
+    usage,
+)
 
 
 def _migrate() -> None:
@@ -25,4 +34,5 @@ app.include_router(tech_stacks.router)
 app.include_router(materials.router)
 app.include_router(conversations.router)
 app.include_router(progress.router)
+app.include_router(speech.router)
 app.include_router(usage.router)

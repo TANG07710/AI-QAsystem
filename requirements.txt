@@ -41,6 +41,7 @@ httpx==0.29.0
 httpx2==2.18.1
 huggingface_hub==2.7.0
 idna==3.22
+imageio-ffmpeg==0.8.2
 importlib_resources==7.1.0
 Jinja2==3.1.6
 jiter==0.19.0
@@ -62,6 +63,7 @@ mlx-embeddings==0.1.0
 mlx-lm==0.32.2
 mlx-metal==0.32.5
 mlx-vlm==0.8.4
+mlx-whisper==0.4.3
 mmh3==5.3.2
 multidict==7.2.1
 multiprocess==0.70.19

@@ -1,7 +1,8 @@
 import { ArrowLeft, Lightbulb, Loader2, RefreshCw, Send, SkipForward, Sparkles, TrendingDown, TrendingUp } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { EvaluationCard } from "../components/evaluation-card";
+import { TutorStage } from "../components/tutor-stage";
 import { Badge, Button, Card, Textarea } from "../components/ui";
 import { cn } from "../lib/cn";
 import {
@@ -14,6 +15,14 @@ import {
   type Message,
   type QuestionDetail,
 } from "../lib/api";
+import {
+  VoicePlayer,
+  VoiceRecorder,
+  listVoices,
+  transcribe,
+  type PlayState,
+  type Voice,
+} from "../lib/speech";
 
 const VERDICT_TONES: Record<string, "success" | "warning" | "danger"> = {
   基本正确: "success",
@@ -43,6 +52,50 @@ export function ConversationPage() {
   const [evaluation, setEvaluation] = useState<Evaluation | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const [voices, setVoices] = useState<Voice[]>([]);
+  const [voice, setVoice] = useState(() => localStorage.getItem("yaya.voice") ?? "vivian");
+  const [playState, setPlayState] = useState<PlayState>("idle");
+  const [level, setLevel] = useState(0);
+  const [recorderState, setRecorderState] = useState<"idle" | "recording" | "transcribing">("idle");
+  const playerRef = useRef<VoicePlayer | null>(null);
+  const recorderRef = useRef<VoiceRecorder | null>(null);
+  const streamRef = useRef("");
+  const voiceRef = useRef(voice);
+  voiceRef.current = voice;
+
+  useEffect(() => {
+    const player = new VoicePlayer();
+    player.onStateChange = setPlayState;
+    let lastLevelAt = 0;
+    player.onLevel = (value) => {
+      const now = performance.now();
+      if (now - lastLevelAt < 60) return;
+      lastLevelAt = now;
+      setLevel(value);
+    };
+    playerRef.current = player;
+    recorderRef.current = new VoiceRecorder();
+    void listVoices().then(setVoices).catch(() => {});
+    return () => {
+      player.stop();
+      recorderRef.current?.release();
+    };
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem("yaya.voice", voice);
+  }, [voice]);
+
+  const speak = useCallback((text: string | null | undefined) => {
+    if (!text) return;
+    void playerRef.current?.speak(text, voiceRef.current);
+  }, []);
+
+  const onDelta = useCallback((delta: string) => {
+    streamRef.current += delta;
+    setStreamText((text) => text + delta);
+  }, []);
+
   const load = useCallback(async () => {
     try {
       setDetail(await api.getConversation(id));
@@ -59,6 +112,7 @@ export function ConversationPage() {
   async function run(label: string, action: () => Promise<unknown>) {
     setBusy(label);
     setStreamText("");
+    streamRef.current = "";
     setError(null);
     try {
       await action();
@@ -73,14 +127,14 @@ export function ConversationPage() {
   }
 
   /** 发请求前清空输入框，失败时把内容放回去，避免网络抖动丢掉用户写好的作答。 */
-  async function sendWithRestore(
+  async function sendWithRestore<T>(
     clear: (value: string | ((current: string) => string)) => void,
     text: string,
-    action: () => Promise<unknown>,
-  ) {
+    action: () => Promise<T>,
+  ): Promise<T> {
     clear("");
     try {
-      await action();
+      return await action();
     } catch (exc) {
       clear((current) => (current.trim() ? current : text));
       throw exc;
@@ -88,11 +142,16 @@ export function ConversationPage() {
   }
 
   async function ask(difficulty?: string) {
-    await streamEvents(
+    return streamEvents(
       `/api/conversations/${id}/questions`,
       difficulty ? { difficulty } : {},
-      (delta) => setStreamText((text) => text + delta),
+      onDelta,
     );
+  }
+
+  function speakQuestion(final: Record<string, unknown>) {
+    const question = final.question as { stem?: string } | undefined;
+    speak(question?.stem);
   }
 
   const current: QuestionDetail | null = detail?.questions.at(-1) ?? null;
@@ -106,6 +165,92 @@ export function ConversationPage() {
 
   const streamingStem = extractPartialField(streamText, "stem");
   const streamingComment = extractPartialField(streamText, "comment");
+
+  const stackHint = detail?.conversation.title ?? "";
+
+  function speakMessage(captured: string) {
+    const text = captured.startsWith(NOT_COVERED)
+      ? `资料里没有涉及这个问题。${captured.slice(NOT_COVERED.length).trimStart()}`
+      : captured;
+    speak(text);
+  }
+
+  async function messageAction(content: string): Promise<string> {
+    let captured = "";
+    await streamEvents(`/api/conversations/${id}/messages`, { content }, (delta) => {
+      captured += delta;
+      onDelta(delta);
+    });
+    return captured;
+  }
+
+  async function voiceMessage(content: string) {
+    await run("message", async () => {
+      speakMessage(await messageAction(content));
+    });
+  }
+
+  async function voiceAnswer(question: QuestionDetail, content: string) {
+    await run("answer", async () => {
+      const final = await streamEvents(
+        `/api/questions/${question.id}/answers`,
+        { content },
+        onDelta,
+      );
+      const answer = final.answer as { verdict?: string; comment?: string } | undefined;
+      speak(answer?.verdict ? `你的回答${answer.verdict}。${answer.comment ?? ""}` : answer?.comment);
+    });
+  }
+
+  async function voiceSend(text: string) {
+    if (scoping || mode === "答疑" || !current || currentAnswer?.verdict || current.skipped) {
+      await voiceMessage(text);
+      return;
+    }
+    await voiceAnswer(current, text);
+  }
+
+  async function handleMic() {
+    const recorder = recorderRef.current;
+    const player = playerRef.current;
+    if (!recorder || !player) return;
+    if (recorderState === "recording") {
+      setRecorderState("transcribing");
+      try {
+        const blob = await recorder.stop();
+        const text = (await transcribe(blob, stackHint)).trim();
+        if (!text) {
+          setError("没有听清，请再说一次");
+          return;
+        }
+        await voiceSend(text);
+      } catch (exc) {
+        setError(exc instanceof Error ? exc.message : "语音识别失败，请重试");
+      } finally {
+        setRecorderState("idle");
+      }
+      return;
+    }
+    player.stop();
+    try {
+      await recorder.start();
+      setRecorderState("recording");
+      setError(null);
+    } catch {
+      setError("麦克风不可用，可以继续用文字输入");
+    }
+  }
+
+  const micDisabled = busy !== null || recorderState === "transcribing";
+  const statusHint = !detail
+    ? "正在加载页面…"
+    : scoping
+      ? "说说你这次学了什么"
+      : mode === "答疑"
+        ? "点一下麦克风提问"
+        : current && !currentAnswer?.verdict && !current.skipped
+          ? "点一下，说出你的理解"
+          : "这题已完成，可以换一题或问问题";
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
@@ -144,7 +289,9 @@ export function ConversationPage() {
             disabled={!detail || busy !== null}
             onClick={() =>
               void run("evaluate", async () => {
-                setEvaluation(await api.createEvaluation(detail!.conversation.tech_stack_id));
+                const result = await api.createEvaluation(detail!.conversation.tech_stack_id);
+                setEvaluation(result);
+                speak(`${result.label}。${result.advice.review ?? ""}`);
               })
             }
           >
@@ -155,6 +302,22 @@ export function ConversationPage() {
       </header>
 
       {error ? <p className="text-sm text-rose-600">{error}</p> : null}
+
+      <TutorStage
+        voices={voices}
+        voice={voice}
+        onVoiceChange={(next) => {
+          setVoice(next);
+          playerRef.current?.stop();
+        }}
+        level={level}
+        playState={playState}
+        recorderState={recorderState}
+        micDisabled={micDisabled}
+        statusHint={statusHint}
+        onToggleMic={() => void handleMic()}
+        onStopSpeaking={() => playerRef.current?.stop()}
+      />
 
       {scoping || mode === "答疑" ? (
         <section className="space-y-3">
@@ -212,13 +375,10 @@ export function ConversationPage() {
               onClick={() =>
                 void run("message", async () => {
                   const content = input.trim();
-                  await sendWithRestore(setInput, content, () =>
-                    streamEvents(
-                      `/api/conversations/${id}/messages`,
-                      { content },
-                      (delta) => setStreamText((text) => text + delta),
-                    ),
+                  const captured = await sendWithRestore(setInput, content, () =>
+                    messageAction(content),
                   );
+                  speakMessage(captured);
                 })
               }
             >
@@ -231,11 +391,12 @@ export function ConversationPage() {
                 disabled={busy !== null}
                 onClick={() =>
                   void run("question", async () => {
-                    await streamEvents(
+                    const final = await streamEvents(
                       `/api/conversations/${id}/scope/confirm`,
                       undefined,
-                      (delta) => setStreamText((text) => text + delta),
+                      onDelta,
                     );
+                    speakQuestion(final);
                   })
                 }
               >
@@ -328,12 +489,20 @@ export function ConversationPage() {
                 onClick={() =>
                   void run("answer", async () => {
                     const content = draft.trim();
-                    await sendWithRestore(setDraft, content, () =>
+                    const final = await sendWithRestore(setDraft, content, () =>
                       streamEvents(
                         `/api/questions/${current.id}/answers`,
                         { content },
-                        (delta) => setStreamText((text) => text + delta),
+                        onDelta,
                       ),
+                    );
+                    const answer = final.answer as
+                      | { verdict?: string; comment?: string }
+                      | undefined;
+                    speak(
+                      answer?.verdict
+                        ? `你的回答${answer.verdict}。${answer.comment ?? ""}`
+                        : answer?.comment,
                     );
                   })
                 }
@@ -349,11 +518,12 @@ export function ConversationPage() {
                 disabled={busy !== null}
                 onClick={() =>
                   void run("unlock", async () => {
-                    await streamEvents(
+                    const final = await streamEvents(
                       `/api/questions/${current.id}/unlock`,
                       undefined,
-                      (delta) => setStreamText((text) => text + delta),
+                      onDelta,
                     );
+                    speak(typeof final.content === "string" ? final.content : null);
                   })
                 }
               >
@@ -368,7 +538,7 @@ export function ConversationPage() {
               onClick={() =>
                 void run("question", async () => {
                   if (!currentAnswer?.verdict) await api.skipQuestion(current.id);
-                  await ask();
+                  speakQuestion(await ask());
                 })
               }
             >
@@ -382,7 +552,7 @@ export function ConversationPage() {
               onClick={() =>
                 void run("question", async () => {
                   if (!currentAnswer?.verdict) await api.skipQuestion(current.id);
-                  await ask(shift(current.difficulty, -1));
+                  speakQuestion(await ask(shift(current.difficulty, -1)));
                 })
               }
             >
@@ -396,7 +566,7 @@ export function ConversationPage() {
               onClick={() =>
                 void run("question", async () => {
                   if (!currentAnswer?.verdict) await api.skipQuestion(current.id);
-                  await ask(shift(current.difficulty, 1));
+                  speakQuestion(await ask(shift(current.difficulty, 1)));
                 })
               }
             >
@@ -495,13 +665,10 @@ export function ConversationPage() {
             onClick={() =>
               void run("message", async () => {
                 const content = input.trim();
-                await sendWithRestore(setInput, content, () =>
-                  streamEvents(
-                    `/api/conversations/${id}/messages`,
-                    { content },
-                    (delta) => setStreamText((text) => text + delta),
-                  ),
+                const captured = await sendWithRestore(setInput, content, () =>
+                  messageAction(content),
                 );
+                speakMessage(captured);
               })
             }
           >

@@ -28,6 +28,10 @@ class Settings(BaseSettings):
     llm_api_key: str = "local"
     llm_model: str = "mlx-community/Qwen3-8B-4bit"
 
+    tts_model: str = "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-4bit"
+    asr_model: str = "mlx-community/whisper-large-v3-turbo"
+    voice_max_chars: int = 300
+
     github_client_id: str = ""
     github_client_secret: str = ""
     jwt_secret: str = ""
