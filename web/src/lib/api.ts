@@ -326,6 +326,8 @@ export const api = {
   createConversation: (stackId: number, title: string) =>
     request<Conversation>("/api/conversations", json({ tech_stack_id: stackId, title })),
   getConversation: (id: number) => request<ConversationDetail>(`/api/conversations/${id}`),
+  deleteConversation: (id: number) =>
+    request<void>(`/api/conversations/${id}`, { method: "DELETE" }),
   skipQuestion: (questionId: number) =>
     request<Question>(`/api/questions/${questionId}/skip`, { method: "POST" }),
 

@@ -9,14 +9,16 @@ import {
   History,
   Layers,
   Lightbulb,
+  Loader2,
   MessagesSquare,
+  Trash2,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Chip } from "../components/chip";
 import { TechIcon } from "../components/tech-icon";
-import { Badge, Card, EmptyState } from "../components/ui";
+import { Badge, Button, Card, EmptyState } from "../components/ui";
 import { api, type Conversation, type Evaluation, type TechStack } from "../lib/api";
 import { cn } from "../lib/cn";
 
@@ -66,6 +68,9 @@ export function RecordsPage() {
   const [chapterTitles, setChapterTitles] = useState<Record<number, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [pendingDelete, setPendingDelete] = useState<Conversation | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   useEffect(() => {
     async function load() {
@@ -109,6 +114,21 @@ export function RecordsPage() {
   const stackOf = (id: number) => stacks.find((stack) => stack.id === id);
   const stackName = (id: number) => stackOf(id)?.name ?? `#${id}`;
 
+  async function confirmDelete() {
+    if (!pendingDelete) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await api.deleteConversation(pendingDelete.id);
+      setConversations((items) => items.filter((item) => item.id !== pendingDelete.id));
+      setPendingDelete(null);
+    } catch (exc) {
+      setDeleteError(exc instanceof Error ? exc.message : "删除失败");
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   return (
     <div className="mx-auto max-w-4xl space-y-8">
       <header className="flex items-center gap-3">
@@ -139,41 +159,63 @@ export function RecordsPage() {
               const stack = stackOf(conversation.tech_stack_id);
               const practicing = conversation.status === "practicing";
               return (
-                <Link
+                <div
                   key={conversation.id}
-                  to={`/records/${conversation.id}`}
-                  className="group flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs transition hover:border-slate-300 hover:shadow-md hover:shadow-slate-200/60"
+                  className="group flex items-center gap-2 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs transition hover:border-slate-300 hover:shadow-md hover:shadow-slate-200/60"
                 >
-                  <TechIcon
-                    name={stack?.name ?? `#${conversation.tech_stack_id}`}
-                    icon={stack?.icon}
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold text-slate-900">
-                      {conversation.title || "未命名对话"}
-                    </p>
-                    {conversation.preview ? (
-                      <p className="mt-0.5 truncate text-xs text-slate-500">{conversation.preview}</p>
-                    ) : null}
-                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                      <Chip icon={Layers}>{stackName(conversation.tech_stack_id)}</Chip>
-                      <Badge
-                        tone={practicing ? "info" : "warning"}
-                        className="gap-1 px-2.5 py-1"
-                      >
-                        {practicing ? (
-                          <Activity className="h-3.5 w-3.5" />
-                        ) : (
-                          <CircleHelp className="h-3.5 w-3.5" />
-                        )}
-                        {practicing ? "练习中" : "待确认范围"}
-                      </Badge>
+                  <Link
+                    to={`/records/${conversation.id}`}
+                    className="flex min-w-0 flex-1 items-center gap-4"
+                  >
+                    <TechIcon
+                      name={stack?.name ?? `#${conversation.tech_stack_id}`}
+                      icon={stack?.icon}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold text-slate-900">
+                        {conversation.title || "未命名对话"}
+                      </p>
+                      {conversation.preview ? (
+                        <p className="mt-0.5 truncate text-xs text-slate-500">
+                          {conversation.preview}
+                        </p>
+                      ) : null}
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                        <Chip icon={Layers}>{stackName(conversation.tech_stack_id)}</Chip>
+                        <Badge
+                          tone={practicing ? "info" : "warning"}
+                          className="gap-1 px-2.5 py-1"
+                        >
+                          {practicing ? (
+                            <Activity className="h-3.5 w-3.5" />
+                          ) : (
+                            <CircleHelp className="h-3.5 w-3.5" />
+                          )}
+                          {practicing ? "练习中" : "待确认范围"}
+                        </Badge>
+                      </div>
                     </div>
-                  </div>
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-50 text-slate-400 transition group-hover:bg-slate-900 group-hover:text-white">
+                  </Link>
+                  <button
+                    type="button"
+                    aria-label="删除对话记录"
+                    title="删除对话记录"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                    onClick={() => {
+                      setDeleteError(null);
+                      setPendingDelete(conversation);
+                    }}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                  <Link
+                    to={`/records/${conversation.id}`}
+                    aria-label="查看记录"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-50 text-slate-400 transition group-hover:bg-slate-900 group-hover:text-white"
+                  >
                     <ChevronRight className="h-4 w-4" />
-                  </span>
-                </Link>
+                  </Link>
+                </div>
               );
             })}
           </div>
@@ -260,6 +302,51 @@ export function RecordsPage() {
           })
         )}
       </section>
+
+      {pendingDelete ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-record-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
+            <div className="flex items-start gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-rose-50 text-rose-600 ring-1 ring-rose-100">
+                <Trash2 className="h-4 w-4" />
+              </span>
+              <div className="min-w-0">
+                <h2 id="delete-record-title" className="text-base font-semibold">
+                  删除这条对话记录？
+                </h2>
+                <p className="mt-1 text-sm leading-relaxed text-slate-500">
+                  「{pendingDelete.preview || pendingDelete.title || "未命名对话"}」的对话内容、题目和作答会一并删除，且无法恢复。
+                </p>
+              </div>
+            </div>
+            {deleteError ? <p className="mt-3 text-sm text-rose-600">{deleteError}</p> : null}
+            <div className="mt-5 flex justify-end gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={deleting}
+                onClick={() => setPendingDelete(null)}
+              >
+                取消
+              </Button>
+              <Button
+                variant="danger"
+                size="sm"
+                disabled={deleting}
+                onClick={() => void confirmDelete()}
+              >
+                {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                删除
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

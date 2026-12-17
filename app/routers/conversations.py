@@ -1,13 +1,22 @@
 import json
 from collections.abc import Callable, Iterator
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.db import SessionLocal, get_db
 from app.deps import get_current_user
-from app.models import Answer, Chapter, Conversation, Message, Question, TechStack, User
+from app.models import (
+    Answer,
+    Chapter,
+    Conversation,
+    ConversationSummary,
+    Message,
+    Question,
+    TechStack,
+    User,
+)
 from app.schemas import (
     AnswerCreate,
     AnswerOut,
@@ -177,6 +186,37 @@ def get_conversation(
             for question in questions
         ],
     )
+
+
+@router.delete("/conversations/{conversation_id}", status_code=204)
+def delete_conversation(
+    conversation_id: int,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+) -> Response:
+    conversation = _owned_conversation(session, user, conversation_id)
+    question_ids = [
+        question_id
+        for (question_id,) in session.query(Question.id).filter(
+            Question.conversation_id == conversation.id
+        )
+    ]
+    if question_ids:
+        session.query(Answer).filter(Answer.question_id.in_(question_ids)).delete(
+            synchronize_session=False
+        )
+    session.query(Message).filter(Message.conversation_id == conversation.id).delete(
+        synchronize_session=False
+    )
+    session.query(Question).filter(Question.conversation_id == conversation.id).delete(
+        synchronize_session=False
+    )
+    session.query(ConversationSummary).filter(
+        ConversationSummary.conversation_id == conversation.id
+    ).delete(synchronize_session=False)
+    session.delete(conversation)
+    session.commit()
+    return Response(status_code=204)
 
 
 @router.post("/conversations/{conversation_id}/messages")
