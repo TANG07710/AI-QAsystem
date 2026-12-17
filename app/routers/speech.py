@@ -1,3 +1,4 @@
+import anyio
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 from pydantic import BaseModel
 
@@ -51,7 +52,7 @@ async def transcribe(
     if len(data) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail="录音文件过大")
     try:
-        text = service.transcribe(data, hint=hint)
+        text = await anyio.to_thread.run_sync(lambda: service.transcribe(data, hint=hint))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"text": text}
