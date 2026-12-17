@@ -93,7 +93,33 @@ export function Layout() {
           ))}
         </nav>
         {usage ? (
-          <div className="mt-4 space-y-2 rounded-xl border border-white bg-white/80 p-3 text-xs shadow-[0_16px_30px_-26px_rgba(64,84,150,0.6)]">
+          <div className="mt-4 rounded-xl border border-white bg-white/80 p-3 shadow-[0_16px_30px_-26px_rgba(64,84,150,0.6)]">
+            <p className="text-xs font-medium text-slate-700">本周</p>
+            <div className="mt-2.5 grid grid-cols-3 text-center">
+              <div>
+                <p className="text-[15px] font-semibold leading-none tabular-nums text-slate-900">
+                  {usage.week.streak_days}
+                  <span className="ml-0.5 text-[10px] font-normal text-slate-400">天</span>
+                </p>
+                <p className="mt-1 text-[10px] text-slate-500">连续学习</p>
+              </div>
+              <div className="border-l border-slate-100">
+                <p className="text-[15px] font-semibold leading-none tabular-nums text-slate-900">
+                  {usage.week.answers}
+                </p>
+                <p className="mt-1 text-[10px] text-slate-500">答题</p>
+              </div>
+              <div className="border-l border-slate-100">
+                <p className="text-[15px] font-semibold leading-none tabular-nums text-slate-900">
+                  {usage.week.questions}
+                </p>
+                <p className="mt-1 text-[10px] text-slate-500">出题</p>
+              </div>
+            </div>
+          </div>
+        ) : null}
+        {usage ? (
+          <div className="mt-2.5 space-y-2 rounded-xl border border-white bg-white/80 p-3 text-xs shadow-[0_16px_30px_-26px_rgba(64,84,150,0.6)]">
             <p className="font-medium text-slate-700">今日用量</p>
             <div className="space-y-1">
               <div className="flex justify-between text-slate-500">

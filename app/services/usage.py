@@ -1,11 +1,11 @@
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 from fastapi import HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.models import Conversation, Message, Question, UsageLog
+from app.models import Answer, Conversation, Message, Question, UsageLog
 
 
 def _today_start() -> datetime:
@@ -46,6 +46,78 @@ def month_usage(session: Session, user_id: int) -> dict:
         .one()
     )
     return {"in_tokens": int(row[0]), "out_tokens": int(row[1])}
+
+
+def _local_date(value: datetime) -> date:
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=UTC)
+    return value.astimezone().date()
+
+
+def _activity_dates(session: Session, user_id: int, since: datetime) -> set[date]:
+    message_dates = (
+        session.query(Message.created_at)
+        .join(Conversation, Message.conversation_id == Conversation.id)
+        .filter(Conversation.user_id == user_id, Message.created_at >= since)
+        .all()
+    )
+    question_dates = (
+        session.query(Question.created_at)
+        .join(Conversation, Question.conversation_id == Conversation.id)
+        .filter(Conversation.user_id == user_id, Question.created_at >= since)
+        .all()
+    )
+    answer_dates = (
+        session.query(Answer.created_at)
+        .join(Question, Answer.question_id == Question.id)
+        .join(Conversation, Question.conversation_id == Conversation.id)
+        .filter(Conversation.user_id == user_id, Answer.created_at >= since)
+        .all()
+    )
+    return {_local_date(stamp) for (stamp,) in (*message_dates, *question_dates, *answer_dates)}
+
+
+def week_usage(session: Session, user_id: int) -> dict:
+    today = datetime.now().astimezone().date()
+    monday = today - timedelta(days=today.weekday())
+    week_start = datetime.combine(monday, datetime.min.time()).astimezone(UTC)
+
+    questions = (
+        session.query(func.count(Question.id))
+        .join(Conversation, Question.conversation_id == Conversation.id)
+        .filter(Conversation.user_id == user_id, Question.created_at >= week_start)
+        .scalar()
+        or 0
+    )
+    answers = (
+        session.query(func.count(Answer.id))
+        .join(Question, Answer.question_id == Question.id)
+        .join(Conversation, Question.conversation_id == Conversation.id)
+        .filter(Conversation.user_id == user_id, Answer.created_at >= week_start)
+        .scalar()
+        or 0
+    )
+    conversations = (
+        session.query(func.count(Conversation.id))
+        .filter(Conversation.user_id == user_id, Conversation.created_at >= week_start)
+        .scalar()
+        or 0
+    )
+
+    since = datetime.now(UTC) - timedelta(days=120)
+    active = _activity_dates(session, user_id, since)
+    # 今天还没开始学不算断签，从昨天往前数。
+    cursor = today if today in active else today - timedelta(days=1)
+    streak = 0
+    while cursor in active:
+        streak += 1
+        cursor -= timedelta(days=1)
+    return {
+        "streak_days": streak,
+        "questions": questions,
+        "answers": answers,
+        "conversations": conversations,
+    }
 
 
 def ensure_question_quota(session: Session, user_id: int) -> None:

@@ -206,6 +206,12 @@ export interface Usage {
     question_limit: number;
     message_limit: number;
   };
+  week: {
+    streak_days: number;
+    questions: number;
+    answers: number;
+    conversations: number;
+  };
   month: {
     in_tokens: number;
     out_tokens: number;
