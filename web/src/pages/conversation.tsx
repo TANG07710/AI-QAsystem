@@ -1,4 +1,4 @@
-import { ArrowLeft, Lightbulb, Loader2, RefreshCw, Send, SkipForward, Sparkles, TrendingDown, TrendingUp } from "lucide-react";
+import { ArrowLeft, Lightbulb, Loader2, PanelLeftClose, RefreshCw, Send, SkipForward, Sparkles, TrendingDown, TrendingUp } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { EvaluationCard } from "../components/evaluation-card";
@@ -62,6 +62,7 @@ export function ConversationPage() {
   const [liveText, setLiveText] = useState("");
   const [recorderState, setRecorderState] = useState<"idle" | "recording" | "transcribing">("idle");
   const [callMode, setCallMode] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(true);
   const [callSeconds, setCallSeconds] = useState(0);
   const [cameraOn, setCameraOn] = useState(false);
   const [cameraBlocked, setCameraBlocked] = useState(false);
@@ -420,6 +421,7 @@ export function ConversationPage() {
 
   function startCall() {
     setCallMode(true);
+    setPanelOpen(true);
     setCallSeconds(0);
     setSheetOpen(false);
     void enableCamera();
@@ -896,33 +898,64 @@ export function ConversationPage() {
 
   if (callMode) {
     return (
-      <div className="fixed inset-0 z-50 flex h-[100dvh] flex-col bg-slate-950">
-        <CallStage
-          voices={voices}
-          voice={voice}
-          onVoiceChange={(next) => {
-            setVoice(next);
-            playerRef.current?.stop();
-          }}
-          playState={playState}
-          recorderState={recorderState}
-          micOn={micOn}
-          liveText={liveText}
-          statusHint={statusHint}
-          caption={caption}
-          seconds={callSeconds}
-          cameraOn={cameraOn}
-          cameraBlocked={cameraBlocked}
-          videoRef={videoRef}
-          onToggleCamera={toggleCamera}
-          onToggleMic={toggleMic}
-          onStopSpeaking={() => {
-            speechEnabledRef.current = false;
-            playerRef.current?.stop();
-          }}
-          onExit={endCall}
-        />
-        <div className="shrink-0 rounded-t-2xl bg-slate-50 shadow-[0_-10px_30px_rgba(0,0,0,0.35)]">
+      <div className="liquid-glass-scene fixed inset-0 z-50 flex h-[100dvh] overflow-hidden">
+        {panelOpen ? (
+          <aside className="glass-panel m-3 mr-0 hidden w-[400px] shrink-0 flex-col overflow-hidden rounded-3xl lg:flex">
+            <div className="flex items-center justify-between gap-2 px-4 pb-1 pt-3">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-slate-800">
+                  {detail?.conversation.title || "对话"}
+                </p>
+                <p className="text-xs text-slate-400">题目、评阅与聊天记录</p>
+              </div>
+              <button
+                type="button"
+                aria-label="收起对话栏"
+                title="收起对话栏"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-white/60 hover:text-slate-900"
+                onClick={() => setPanelOpen(false)}
+              >
+                <PanelLeftClose className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex-1 space-y-4 overflow-y-auto px-3 pb-4 pt-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {modeSwitch}
+                {evaluateButton}
+              </div>
+              {body}
+            </div>
+          </aside>
+        ) : null}
+        <div className="flex min-w-0 flex-1 flex-col">
+          <CallStage
+            voices={voices}
+            voice={voice}
+            onVoiceChange={(next) => {
+              setVoice(next);
+              playerRef.current?.stop();
+            }}
+            playState={playState}
+            recorderState={recorderState}
+            micOn={micOn}
+            liveText={liveText}
+            statusHint={statusHint}
+            caption={caption}
+            seconds={callSeconds}
+            cameraOn={cameraOn}
+            cameraBlocked={cameraBlocked}
+            videoRef={videoRef}
+            panelOpen={panelOpen}
+            onTogglePanel={() => setPanelOpen((value) => !value)}
+            onToggleCamera={toggleCamera}
+            onToggleMic={toggleMic}
+            onStopSpeaking={() => {
+              speechEnabledRef.current = false;
+              playerRef.current?.stop();
+            }}
+            onExit={endCall}
+          />
+          <div className="shrink-0 rounded-t-2xl bg-slate-50 shadow-[0_-10px_30px_rgba(0,0,0,0.35)] lg:hidden">
           <button
             type="button"
             aria-expanded={sheetOpen}
@@ -954,6 +987,7 @@ export function ConversationPage() {
               {current?.stem ?? statusHint}
             </p>
           )}
+          </div>
         </div>
       </div>
     );

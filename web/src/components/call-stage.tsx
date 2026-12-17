@@ -1,4 +1,14 @@
-import { Camera, CameraOff, Loader2, Mic, MicOff, PhoneOff, VolumeX } from "lucide-react";
+import {
+  Camera,
+  CameraOff,
+  Loader2,
+  Mic,
+  MicOff,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PhoneOff,
+  VolumeX,
+} from "lucide-react";
 import type { RefObject } from "react";
 import { cn } from "../lib/cn";
 import type { PlayState, Voice } from "../lib/speech";
@@ -20,6 +30,8 @@ interface CallStageProps {
   cameraOn: boolean;
   cameraBlocked: boolean;
   videoRef: RefObject<HTMLVideoElement | null>;
+  panelOpen: boolean;
+  onTogglePanel: () => void;
   onToggleCamera: () => void;
   onToggleMic: () => void;
   onStopSpeaking: () => void;
@@ -46,6 +58,8 @@ export function CallStage({
   cameraOn,
   cameraBlocked,
   videoRef,
+  panelOpen,
+  onTogglePanel,
   onToggleCamera,
   onToggleMic,
   onStopSpeaking,
@@ -94,6 +108,19 @@ export function CallStage({
           <p className="truncate text-xs text-slate-500">鸭鸭学习助手 · 技术导师</p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            aria-label={panelOpen ? "收起对话栏" : "展开对话栏"}
+            title={panelOpen ? "收起对话栏" : "展开对话栏"}
+            className="glass-panel hidden h-8 w-8 items-center justify-center rounded-full text-slate-500 transition hover:text-slate-900 lg:flex"
+            onClick={onTogglePanel}
+          >
+            {panelOpen ? (
+              <PanelLeftClose className="h-4 w-4" />
+            ) : (
+              <PanelLeftOpen className="h-4 w-4" />
+            )}
+          </button>
           <span className="glass-panel rounded-full px-2.5 py-1 text-xs font-medium tabular-nums text-slate-600">
             {formatDuration(seconds)}
           </span>
@@ -121,7 +148,7 @@ export function CallStage({
           </p>
         ) : null}
 
-        <div className="absolute bottom-1 right-3 w-28 overflow-hidden rounded-2xl bg-white/40 shadow-xl ring-1 ring-white/70 backdrop-blur-md sm:bottom-2 sm:right-5 sm:w-44">
+        <div className="absolute bottom-1 right-3 w-40 overflow-hidden rounded-2xl bg-white/40 shadow-xl ring-1 ring-white/70 backdrop-blur-md sm:bottom-3 sm:right-5 sm:w-72">
           <div className="relative aspect-[4/3]">
             {cameraOn ? (
               <video
@@ -153,10 +180,10 @@ export function CallStage({
               <button
                 type="button"
                 aria-label="关闭摄像头"
-                className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/50 text-white transition hover:bg-black/70"
+                className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-black/50 text-white transition hover:bg-black/70"
                 onClick={onToggleCamera}
               >
-                <CameraOff className="h-3.5 w-3.5" />
+                <CameraOff className="h-4 w-4" />
               </button>
             ) : null}
           </div>
