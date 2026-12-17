@@ -258,5 +258,160 @@
     "file": "/icons/sass.svg",
     "source": "devicon",
     "label": "Sass"
+  },
+  "maven": {
+    "file": "/icons/maven.svg",
+    "source": "devicon",
+    "label": "Maven"
+  },
+  "gradle": {
+    "file": "/icons/gradle.svg",
+    "source": "devicon",
+    "label": "Gradle"
+  },
+  "gin": {
+    "file": "/icons/gin.svg",
+    "source": "simple-icons",
+    "label": "Gin"
+  },
+  "hibernate": {
+    "file": "/icons/hibernate.svg",
+    "source": "devicon",
+    "label": "Hibernate"
+  },
+  "junit": {
+    "file": "/icons/junit.svg",
+    "source": "devicon",
+    "label": "JUnit"
+  },
+  "tomcat": {
+    "file": "/icons/tomcat.svg",
+    "source": "devicon",
+    "label": "Tomcat"
+  },
+  "github": {
+    "file": "/icons/github.svg",
+    "source": "devicon",
+    "label": "GitHub"
+  },
+  "githubactions": {
+    "file": "/icons/githubactions.svg",
+    "source": "simple-icons",
+    "label": "GitHub Actions"
+  },
+  "ubuntu": {
+    "file": "/icons/ubuntu.svg",
+    "source": "devicon",
+    "label": "Ubuntu"
+  },
+  "centos": {
+    "file": "/icons/centos.svg",
+    "source": "devicon",
+    "label": "CentOS"
+  },
+  "debian": {
+    "file": "/icons/debian.svg",
+    "source": "devicon",
+    "label": "Debian"
+  },
+  "apache": {
+    "file": "/icons/apache.svg",
+    "source": "devicon",
+    "label": "Apache"
+  },
+  "graphql": {
+    "file": "/icons/graphql.svg",
+    "source": "devicon",
+    "label": "GraphQL"
+  },
+  "prisma": {
+    "file": "/icons/prisma.svg",
+    "source": "devicon",
+    "label": "Prisma"
+  },
+  "nuxtjs": {
+    "file": "/icons/nuxtjs.svg",
+    "source": "devicon",
+    "label": "Nuxt"
+  },
+  "dart": {
+    "file": "/icons/dart.svg",
+    "source": "devicon",
+    "label": "Dart"
+  },
+  "pytorch": {
+    "file": "/icons/pytorch.svg",
+    "source": "devicon",
+    "label": "PyTorch"
+  },
+  "tensorflow": {
+    "file": "/icons/tensorflow.svg",
+    "source": "devicon",
+    "label": "TensorFlow"
+  },
+  "jupyter": {
+    "file": "/icons/jupyter.svg",
+    "source": "devicon",
+    "label": "Jupyter"
+  },
+  "pandas": {
+    "file": "/icons/pandas.svg",
+    "source": "devicon",
+    "label": "pandas"
+  },
+  "numpy": {
+    "file": "/icons/numpy.svg",
+    "source": "devicon",
+    "label": "NumPy"
+  },
+  "vim": {
+    "file": "/icons/vim.svg",
+    "source": "devicon",
+    "label": "Vim"
+  },
+  "cmake": {
+    "file": "/icons/cmake.svg",
+    "source": "devicon",
+    "label": "CMake"
+  },
+  "markdown": {
+    "file": "/icons/markdown.svg",
+    "source": "devicon",
+    "label": "Markdown"
+  },
+  "powershell": {
+    "file": "/icons/powershell.svg",
+    "source": "devicon",
+    "label": "PowerShell"
+  },
+  "opencv": {
+    "file": "/icons/opencv.svg",
+    "source": "devicon",
+    "label": "OpenCV"
+  },
+  "sqlserver": {
+    "file": "/icons/sqlserver.svg",
+    "source": "devicon",
+    "label": "SQL Server"
+  },
+  "oracle": {
+    "file": "/icons/oracle.svg",
+    "source": "devicon",
+    "label": "Oracle"
+  },
+  "postman": {
+    "file": "/icons/postman.svg",
+    "source": "simple-icons",
+    "label": "Postman"
+  },
+  "swagger": {
+    "file": "/icons/swagger.svg",
+    "source": "simple-icons",
+    "label": "Swagger"
+  },
+  "openapi": {
+    "file": "/icons/openapi.svg",
+    "source": "simple-icons",
+    "label": "OpenAPI"
   }
 }
