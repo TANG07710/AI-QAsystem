@@ -9,6 +9,7 @@ from app.routers import (
     conversations,
     job_types,
     materials,
+    profile,
     progress,
     speech,
     tech_stacks,
@@ -36,3 +37,4 @@ app.include_router(conversations.router)
 app.include_router(progress.router)
 app.include_router(speech.router)
 app.include_router(usage.router)
+app.include_router(profile.router)

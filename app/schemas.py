@@ -22,6 +22,10 @@ class TechStackCreate(BaseModel):
     icon: str | None = None
 
 
+class ProfileUpdate(BaseModel):
+    bio: str = Field(default="", max_length=160)
+
+
 class TechStackOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

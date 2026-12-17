@@ -1,14 +1,15 @@
 import { LogOut } from "lucide-react";
 import { useEffect, useState } from "react";
-import { NavLink, Outlet } from "react-router-dom";
+import { Link, NavLink, Outlet } from "react-router-dom";
 import { api, currentUser, logout, type CurrentUser, type Usage } from "../lib/api";
 import { cn } from "../lib/cn";
-import { CompassSolid, HistorySolid, LayersSolid } from "./nav-icons";
+import { CompassSolid, HistorySolid, LayersSolid, UserSolid } from "./nav-icons";
 
 const NAV = [
   { to: "/", label: "学习方向", icon: CompassSolid, end: true, tone: "#4f7cff" },
   { to: "/stacks", label: "技术栈库", icon: LayersSolid, end: false, tone: "#7c5cf5" },
   { to: "/records", label: "学习记录", icon: HistorySolid, end: false, tone: "#0d9488" },
+  { to: "/profile", label: "个人主页", icon: UserSolid, end: false, tone: "#f59e0b" },
 ];
 
 function DuckMark() {
@@ -51,6 +52,11 @@ export function Layout() {
   useEffect(() => {
     void currentUser().then(setUser);
     void api.getUsage().then(setUsage).catch(() => {});
+    const refresh = () => {
+      void currentUser().then(setUser);
+    };
+    window.addEventListener("yaya:profile", refresh);
+    return () => window.removeEventListener("yaya:profile", refresh);
   }, []);
 
   return (
@@ -148,12 +154,28 @@ export function Layout() {
             </p>
           </div>
         ) : null}
-        <div className="mt-auto rounded-xl border border-white bg-white/80 p-3">
+        <div className="mt-auto rounded-xl border border-white bg-white/80 p-2.5">
           {user ? (
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-700">{user.login}</span>
+            <div className="flex items-center gap-1">
+              <Link
+                to="/profile"
+                className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-1 py-1 transition hover:bg-white"
+              >
+                {user.avatar ? (
+                  <img
+                    src={`${user.avatar}?v=${user.avatar_version}`}
+                    alt=""
+                    className="h-8 w-8 shrink-0 rounded-full border border-white object-cover shadow-[0_4px_10px_-6px_rgba(30,58,138,0.6)]"
+                  />
+                ) : (
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-sky-400 to-indigo-600 text-xs font-semibold uppercase text-white">
+                    {user.login.slice(0, 1)}
+                  </span>
+                )}
+                <span className="truncate text-xs font-medium text-slate-700">{user.login}</span>
+              </Link>
               <button
-                className="text-slate-400 hover:text-rose-600"
+                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-white hover:text-rose-600"
                 onClick={() => void logout().then(() => window.location.reload())}
                 aria-label="退出登录"
               >

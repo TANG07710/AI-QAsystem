@@ -1,3 +1,4 @@
+from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 
 from fastapi import HTTPException
@@ -77,6 +78,67 @@ def _activity_dates(session: Session, user_id: int, since: datetime) -> set[date
     return {_local_date(stamp) for (stamp,) in (*message_dates, *question_dates, *answer_dates)}
 
 
+def streak_from_dates(active: set[date]) -> int:
+    # 今天还没开始学不算断签，从昨天往前数。
+    today = datetime.now().astimezone().date()
+    cursor = today if today in active else today - timedelta(days=1)
+    streak = 0
+    while cursor in active:
+        streak += 1
+        cursor -= timedelta(days=1)
+    return streak
+
+
+def activity_counts(session: Session, user_id: int, days: int = 371) -> dict[date, int]:
+    since = datetime.now(UTC) - timedelta(days=days)
+    counts: dict[date, int] = defaultdict(int)
+    messages = (
+        session.query(Message.created_at)
+        .join(Conversation, Message.conversation_id == Conversation.id)
+        .filter(
+            Conversation.user_id == user_id,
+            Message.role == "user",
+            Message.created_at >= since,
+        )
+        .all()
+    )
+    questions = (
+        session.query(Question.created_at)
+        .join(Conversation, Question.conversation_id == Conversation.id)
+        .filter(Conversation.user_id == user_id, Question.created_at >= since)
+        .all()
+    )
+    answers = (
+        session.query(Answer.created_at)
+        .join(Question, Answer.question_id == Question.id)
+        .join(Conversation, Question.conversation_id == Conversation.id)
+        .filter(Conversation.user_id == user_id, Answer.created_at >= since)
+        .all()
+    )
+    for (stamp,) in (*messages, *questions, *answers):
+        counts[_local_date(stamp)] += 1
+    return dict(counts)
+
+
+def total_counts(session: Session, user_id: int) -> dict:
+    questions = (
+        session.query(func.count(Question.id))
+        .join(Conversation, Question.conversation_id == Conversation.id)
+        .filter(Conversation.user_id == user_id)
+        .scalar()
+        or 0
+    )
+    answers = (
+        session.query(func.count(Answer.id))
+        .join(Question, Answer.question_id == Question.id)
+        .join(Conversation, Question.conversation_id == Conversation.id)
+        .filter(Conversation.user_id == user_id)
+        .scalar()
+        or 0
+    )
+    return {"questions": questions, "answers": answers}
+
+
 def week_usage(session: Session, user_id: int) -> dict:
     today = datetime.now().astimezone().date()
     monday = today - timedelta(days=today.weekday())
@@ -106,14 +168,8 @@ def week_usage(session: Session, user_id: int) -> dict:
 
     since = datetime.now(UTC) - timedelta(days=120)
     active = _activity_dates(session, user_id, since)
-    # 今天还没开始学不算断签，从昨天往前数。
-    cursor = today if today in active else today - timedelta(days=1)
-    streak = 0
-    while cursor in active:
-        streak += 1
-        cursor -= timedelta(days=1)
     return {
-        "streak_days": streak,
+        "streak_days": streak_from_dates(active),
         "questions": questions,
         "answers": answers,
         "conversations": conversations,

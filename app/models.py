@@ -16,6 +16,8 @@ class User(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     github_id: Mapped[int | None] = mapped_column(Integer, unique=True)
     login: Mapped[str] = mapped_column(String(64))
+    bio: Mapped[str] = mapped_column(String(160), default="")
+    avatar: Mapped[str | None] = mapped_column(String(256))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

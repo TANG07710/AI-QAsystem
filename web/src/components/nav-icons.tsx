@@ -33,6 +33,22 @@ export function LayersSolid(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+export function UserSolid(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <circle cx="12" cy="12" r="8.7" fill="currentColor" opacity="0.16" />
+      <circle cx="12" cy="9.2" r="3.1" fill="currentColor" opacity="0.9" />
+      <path
+        d="M5.6 18.6c.9-3 3.4-4.6 6.4-4.6s5.5 1.6 6.4 4.6"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 export function HistorySolid(props: SVGProps<SVGSVGElement>) {
   return (
     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>

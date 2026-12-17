@@ -12,6 +12,7 @@ from app.config import allowed_logins, settings
 from app.db import get_db
 from app.deps import get_current_user
 from app.models import User, Whitelist
+from app.services.avatars import avatar_version
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -123,7 +124,13 @@ def callback(code: str, state: str | None = None, session: Session = Depends(get
 
 @router.get("/me")
 def me(user: User = Depends(get_current_user)) -> dict:
-    return {"id": user.id, "login": user.login}
+    return {
+        "id": user.id,
+        "login": user.login,
+        "bio": user.bio,
+        "avatar": user.avatar,
+        "avatar_version": avatar_version(user.id) if user.avatar else 0,
+    }
 
 
 @router.post("/logout")

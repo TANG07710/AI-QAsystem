@@ -235,6 +235,28 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export interface CurrentUser {
   id: number;
   login: string;
+  bio: string;
+  avatar: string | null;
+  avatar_version: number;
+}
+
+export interface ProfileStats {
+  streak_days: number;
+  active_days: number;
+  contributions: number;
+  questions: number;
+  answers: number;
+}
+
+export interface ProfileActivity {
+  date: string;
+  count: number;
+}
+
+export interface Profile extends CurrentUser {
+  joined_at: string;
+  stats: ProfileStats;
+  activity: ProfileActivity[];
 }
 
 export async function currentUser(): Promise<CurrentUser | null> {
@@ -350,6 +372,23 @@ export const api = {
     return final.evaluation as Evaluation;
   },
   getUsage: () => request<Usage>("/api/usage"),
+
+  getProfile: () => request<Profile>("/api/profile"),
+  updateProfile: (payload: { bio: string }) =>
+    request<Profile>("/api/profile", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  uploadAvatar: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<{ avatar: string; avatar_version: number }>("/api/profile/avatar", {
+      method: "POST",
+      body: form,
+    });
+  },
+  clearAvatar: () => request<void>("/api/profile/avatar", { method: "DELETE" }),
 };
 
 export type StreamEvent = Record<string, unknown>;
