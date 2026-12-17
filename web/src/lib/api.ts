@@ -235,6 +235,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export interface CurrentUser {
   id: number;
   login: string;
+  name: string;
   bio: string;
   avatar: string | null;
   avatar_version: number;
@@ -376,7 +377,7 @@ export const api = {
   getUsage: () => request<Usage>("/api/usage"),
 
   getProfile: () => request<Profile>("/api/profile"),
-  updateProfile: (payload: { bio: string }) =>
+  updateProfile: (payload: { name?: string; bio?: string }) =>
     request<Profile>("/api/profile", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -390,7 +391,6 @@ export const api = {
       body: form,
     });
   },
-  clearAvatar: () => request<void>("/api/profile/avatar", { method: "DELETE" }),
 };
 
 export type StreamEvent = Record<string, unknown>;

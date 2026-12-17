@@ -169,10 +169,12 @@ export function Layout() {
                   />
                 ) : (
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-sky-400 to-indigo-600 text-[13px] font-semibold uppercase text-white">
-                    {user.login.slice(0, 1)}
+                    {(user.name || user.login).slice(0, 1)}
                   </span>
                 )}
-                <span className="truncate text-[13px] font-medium text-slate-700">{user.login}</span>
+                <span className="truncate text-[13px] font-medium text-slate-700">
+                  {user.name || user.login}
+                </span>
               </Link>
               <button
                 className="rounded-lg p-1.5 text-slate-400 transition hover:bg-white hover:text-rose-600"

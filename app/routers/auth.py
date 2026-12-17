@@ -1,3 +1,4 @@
+import logging
 import secrets
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode
@@ -6,13 +7,21 @@ import httpx
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.responses import RedirectResponse
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.config import allowed_logins, settings
 from app.db import get_db
 from app.deps import get_current_user
 from app.models import User, Whitelist
-from app.services.avatars import avatar_version
+from app.services.avatars import (
+    AVATAR_PATH,
+    MAX_AVATAR_BYTES,
+    avatar_version,
+    save_avatar_bytes,
+)
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -21,6 +30,17 @@ COOKIE_MAX_AGE = 7 * 24 * 3600
 AUTHORIZE_URL = "https://github.com/login/oauth/authorize"
 TOKEN_URL = "https://github.com/login/oauth/access_token"
 USER_URL = "https://api.github.com/user"
+
+AVATAR_CONTENT_SUFFIXES = {
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
+    "image/webp": ".webp",
+}
+
+
+def _clean_name(raw: object, login_name: str) -> str:
+    name = raw.strip() if isinstance(raw, str) else ""
+    return (name or login_name)[:64]
 
 
 def issue_token(user: User) -> str:
@@ -42,14 +62,47 @@ def set_session_cookie(response: Response, user: User) -> None:
     )
 
 
-def _upsert_user(session: Session, github_id: int, login: str) -> User:
+def _import_github_avatar(session: Session, user: User, url: object) -> None:
+    if not isinstance(url, str) or not url:
+        return
+    try:
+        with httpx.Client(
+            timeout=15,
+            trust_env=False,
+            proxy=settings.outbound_proxy or None,
+            follow_redirects=True,
+        ) as client:
+            response = client.get(url)
+            response.raise_for_status()
+        content_type = response.headers.get("content-type", "").split(";")[0].strip()
+        suffix = AVATAR_CONTENT_SUFFIXES.get(content_type)
+        if suffix is None or len(response.content) > MAX_AVATAR_BYTES:
+            return
+        save_avatar_bytes(response.content, suffix, user.id)
+        user.avatar = AVATAR_PATH
+        session.commit()
+    except (httpx.HTTPError, OSError):
+        # 头像只是锦上添花，下载失败不能挡住登录。
+        logger.warning("GitHub 头像导入失败 user=%s", user.id, exc_info=True)
+
+
+def _upsert_user(session: Session, profile: dict) -> User:
+    github_id = profile["id"]
+    login_name = profile["login"]
     user = session.query(User).filter(User.github_id == github_id).one_or_none()
     if user is None:
-        user = User(github_id=github_id, login=login)
+        user = User(
+            github_id=github_id,
+            login=login_name,
+            name=_clean_name(profile.get("name"), login_name),
+        )
         session.add(user)
+        session.commit()
+        # 只在首次登录时导入，之后以用户在本地的修改为准。
+        _import_github_avatar(session, user, profile.get("avatar_url"))
     else:
-        user.login = login
-    session.commit()
+        user.login = login_name
+        session.commit()
     return user
 
 
@@ -66,8 +119,13 @@ def _dev_user(session: Session, login_name: str) -> User:
 def _is_allowed(session: Session, login: str) -> bool:
     configured = allowed_logins()
     if configured:
-        return login in configured
-    return session.query(Whitelist).filter(Whitelist.github_login == login).one_or_none() is not None
+        return login.casefold() in {item.casefold() for item in configured}
+    exists = (
+        session.query(Whitelist)
+        .filter(func.lower(Whitelist.github_login) == login.casefold())
+        .one_or_none()
+    )
+    return exists is not None
 
 
 @router.get("/login")
@@ -116,7 +174,7 @@ def callback(code: str, state: str | None = None, session: Session = Depends(get
     login_name = data["login"]
     if not _is_allowed(session, login_name):
         raise HTTPException(status_code=403, detail=f"{login_name} 不在访问白名单内")
-    user = _upsert_user(session, data["id"], login_name)
+    user = _upsert_user(session, data)
     response = RedirectResponse("/")
     set_session_cookie(response, user)
     return response
@@ -127,6 +185,7 @@ def me(user: User = Depends(get_current_user)) -> dict:
     return {
         "id": user.id,
         "login": user.login,
+        "name": user.name,
         "bio": user.bio,
         "avatar": user.avatar,
         "avatar_version": avatar_version(user.id) if user.avatar else 0,

@@ -36,7 +36,7 @@ cd web && npm install && cd ..
 - 打开 `http://127.0.0.1:5173`；前端监听所有网卡，同一局域网设备可用 `http://<本机 IP>:5173` 访问。
 - 演示模式下前端遇到 401 会跳到 `/api/auth/login`，未配置 GitHub OAuth 时直接以 `dev` 用户登录。
 
-`DEV_LOGIN=true` 只适合本机或家庭局域网演示，对外部署必须关闭。接入 GitHub OAuth：在 `.env` 填 `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`，回填地址 `http://<主机>:8000/api/auth/callback`。
+`DEV_LOGIN=true` 只适合本机或家庭局域网演示，对外部署必须关闭。接入 GitHub OAuth：在 `.env` 填 `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`，回填地址 `http://<主机>:8000/api/auth/callback`，并把 GitHub 用户名填进 `WHITELIST_LOGINS`。首次登录会自动导入 GitHub 昵称和头像（头像下载走 `OUTBOUND_PROXY`，失败时用首字母兜底），之后可在个人主页自行修改。
 
 ## 演示数据
 

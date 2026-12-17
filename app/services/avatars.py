@@ -11,6 +11,7 @@ AVATAR_SUFFIXES = {
     ".jpeg": "image/jpeg",
     ".webp": "image/webp",
 }
+AVATAR_PATH = "/api/profile/avatar"
 MAX_AVATAR_BYTES = 2 * 1024 * 1024
 
 
@@ -27,17 +28,23 @@ def remove_avatar_files(user_id: int) -> None:
         path.unlink(missing_ok=True)
 
 
-async def save_avatar(file: UploadFile, user_id: int) -> None:
-    suffix = Path(file.filename or "").suffix.lower()
+def save_avatar_bytes(content: bytes, suffix: str, user_id: int) -> None:
     if suffix not in AVATAR_SUFFIXES:
         raise HTTPException(status_code=400, detail="头像只支持 PNG / JPG / WebP")
-    content = await file.read(MAX_AVATAR_BYTES + 1)
     if len(content) > MAX_AVATAR_BYTES:
         raise HTTPException(status_code=413, detail="头像不能超过 2MB")
     folder = _folder()
     folder.mkdir(parents=True, exist_ok=True)
     remove_avatar_files(user_id)
     (folder / f"{user_id}{suffix}").write_bytes(content)
+
+
+async def save_avatar(file: UploadFile, user_id: int) -> None:
+    suffix = Path(file.filename or "").suffix.lower()
+    if suffix not in AVATAR_SUFFIXES:
+        raise HTTPException(status_code=400, detail="头像只支持 PNG / JPG / WebP")
+    content = await file.read(MAX_AVATAR_BYTES + 1)
+    save_avatar_bytes(content, suffix, user_id)
 
 
 def avatar_version(user_id: int) -> int:

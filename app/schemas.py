@@ -23,7 +23,8 @@ class TechStackCreate(BaseModel):
 
 
 class ProfileUpdate(BaseModel):
-    bio: str = Field(default="", max_length=160)
+    name: str | None = Field(default=None, max_length=32)
+    bio: str | None = Field(default=None, max_length=160)
 
 
 class TechStackOut(BaseModel):

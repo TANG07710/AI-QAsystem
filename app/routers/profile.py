@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, File, Response, UploadFile
+from fastapi import APIRouter, Depends, File, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
@@ -7,16 +7,14 @@ from app.deps import get_current_user
 from app.models import User
 from app.schemas import ProfileUpdate
 from app.services.avatars import (
+    AVATAR_PATH,
     avatar_response,
     avatar_version,
-    remove_avatar_files,
     save_avatar,
 )
 from app.services.usage import activity_counts, streak_from_dates, total_counts
 
 router = APIRouter(prefix="/api/profile", tags=["profile"])
-
-AVATAR_PATH = "/api/profile/avatar"
 
 
 def _profile_payload(session: Session, user: User) -> dict:
@@ -25,6 +23,7 @@ def _profile_payload(session: Session, user: User) -> dict:
     return {
         "id": user.id,
         "login": user.login,
+        "name": user.name,
         "bio": user.bio,
         "avatar": user.avatar,
         "avatar_version": avatar_version(user.id) if user.avatar else 0,
@@ -56,7 +55,10 @@ def update_profile(
     user: User = Depends(get_current_user),
     session: Session = Depends(get_db),
 ) -> dict:
-    user.bio = payload.bio.strip()
+    if payload.name is not None:
+        user.name = payload.name.strip()
+    if payload.bio is not None:
+        user.bio = payload.bio.strip()
     session.commit()
     return _profile_payload(session, user)
 
@@ -71,17 +73,6 @@ async def upload_avatar(
     user.avatar = AVATAR_PATH
     session.commit()
     return {"avatar": user.avatar, "avatar_version": avatar_version(user.id)}
-
-
-@router.delete("/avatar", status_code=204)
-def clear_avatar(
-    user: User = Depends(get_current_user),
-    session: Session = Depends(get_db),
-) -> Response:
-    remove_avatar_files(user.id)
-    user.avatar = None
-    session.commit()
-    return Response(status_code=204)
 
 
 @router.get("/avatar")

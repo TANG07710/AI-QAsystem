@@ -9,7 +9,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Button, Card, Textarea } from "../components/ui";
+import { Button, Card, Input, Textarea } from "../components/ui";
 import { api, type Profile, type ProfileActivity } from "../lib/api";
 import { cn } from "../lib/cn";
 
@@ -81,6 +81,9 @@ function formatJoined(value: string) {
 export function ProfilePage() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState("");
+  const [savingName, setSavingName] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
@@ -122,14 +125,19 @@ export function ProfilePage() {
     }
   }
 
-  async function removeAvatar() {
+  async function saveName() {
+    setSavingName(true);
     setError(null);
     try {
-      await api.clearAvatar();
-      setProfile((prev) => (prev ? { ...prev, avatar: null, avatar_version: 0 } : prev));
+      const next = await api.updateProfile({ name: nameDraft.trim() });
+      setProfile(next);
+      setNameDraft(next.name);
+      setEditingName(false);
       notifySidebar();
     } catch (exc) {
-      setError(exc instanceof Error ? exc.message : "移除头像失败");
+      setError(exc instanceof Error ? exc.message : "保存失败");
+    } finally {
+      setSavingName(false);
     }
   }
 
@@ -196,7 +204,7 @@ export function ProfilePage() {
                 />
               ) : (
                 <span className="flex h-28 w-28 items-center justify-center rounded-full border-[3px] border-white bg-gradient-to-br from-sky-400 to-indigo-600 text-4xl font-semibold uppercase text-white shadow-[0_18px_32px_-18px_rgba(30,58,138,0.7)]">
-                  {profile.login.slice(0, 1)}
+                  {(profile.name || profile.login).slice(0, 1)}
                 </span>
               )}
               {uploading ? (
@@ -221,18 +229,58 @@ export function ProfilePage() {
               />
             </div>
             <div className="min-w-0">
-              <h2 className="truncate text-lg font-semibold text-slate-900">{profile.login}</h2>
+              {editingName ? (
+                <div className="w-56 max-w-full space-y-2">
+                  <Input
+                    autoFocus
+                    maxLength={32}
+                    placeholder="昵称"
+                    value={nameDraft}
+                    onChange={(event) => setNameDraft(event.target.value)}
+                    className="h-9 text-[15px]"
+                  />
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs text-slate-400">{nameDraft.length} / 32</span>
+                    <div className="flex gap-2">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          setNameDraft(profile.name);
+                          setEditingName(false);
+                        }}
+                      >
+                        取消
+                      </Button>
+                      <Button size="sm" onClick={() => void saveName()} disabled={savingName}>
+                        {savingName ? "保存中…" : "保存"}
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center gap-1.5">
+                  <h2 className="truncate text-lg font-semibold text-slate-900">
+                    {profile.name || profile.login}
+                  </h2>
+                  <button
+                    className="rounded-full p-1 text-slate-300 transition hover:bg-white hover:text-slate-600"
+                    onClick={() => {
+                      setNameDraft(profile.name);
+                      setEditingName(true);
+                    }}
+                    aria-label="修改昵称"
+                    title="修改昵称"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+              <p className="mt-0.5 text-sm text-slate-500">@{profile.login}</p>
               <p className="mt-0.5 text-sm text-slate-500">
                 {formatJoined(profile.joined_at)} 加入
               </p>
-              {profile.avatar ? (
-                <button
-                  className="mt-1.5 text-xs text-slate-400 transition hover:text-rose-600"
-                  onClick={() => void removeAvatar()}
-                >
-                  移除头像
-                </button>
-              ) : null}
+              <p className="mt-1 text-xs text-slate-400">昵称和头像在首次 GitHub 登录时导入，可在这里改</p>
             </div>
           </div>
 
