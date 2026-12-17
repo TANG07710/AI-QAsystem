@@ -14,7 +14,7 @@ const NAV = [
 
 function DuckMark() {
   return (
-    <svg viewBox="0 0 24 24" className="h-[26px] w-[26px]" aria-hidden="true">
+    <svg viewBox="0 0 24 24" className="h-[30px] w-[30px]" aria-hidden="true">
       <defs>
         <linearGradient id="yaya-duck-body" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor="#ffdf85" />
@@ -61,17 +61,17 @@ export function Layout() {
 
   return (
     <div className="flex min-h-screen">
-      <aside className="flex w-56 shrink-0 flex-col border-r border-white/70 bg-white/65 p-4 backdrop-blur-xl">
+      <aside className="flex w-64 shrink-0 flex-col border-r border-white/70 bg-white/65 p-5 backdrop-blur-xl">
         <div className="mb-6 flex items-center gap-2.5 px-1">
-          <span className="flex h-[38px] w-[38px] items-center justify-center rounded-xl bg-gradient-to-br from-[#5b8cff] to-[#8b5cf6] shadow-[0_12px_22px_-12px_rgba(91,140,255,0.9)]">
+          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-[#5b8cff] to-[#8b5cf6] shadow-[0_12px_22px_-12px_rgba(91,140,255,0.9)]">
             <DuckMark />
           </span>
           <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-slate-900">鸭鸭学习助手</p>
+            <p className="truncate text-[15px] font-semibold text-slate-900">鸭鸭学习助手</p>
             <p className="text-xs text-slate-500">AI 技术问答学习</p>
           </div>
         </div>
-        <nav className="space-y-1">
+        <nav className="space-y-1.5">
           {NAV.map(({ to, label, icon: Icon, end, tone }) => (
             <NavLink
               key={to}
@@ -79,7 +79,7 @@ export function Layout() {
               end={end}
               className={({ isActive }) =>
                 cn(
-                  "flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium transition",
+                  "flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-[15px] font-medium transition",
                   isActive
                     ? "bg-gradient-to-br from-slate-900 to-blue-900 text-white shadow-[0_12px_22px_-14px_rgba(30,58,138,0.9)]"
                     : "text-slate-600 hover:bg-white/80 hover:text-slate-900",
@@ -89,7 +89,7 @@ export function Layout() {
               {({ isActive }) => (
                 <>
                   <Icon
-                    className="h-[18px] w-[18px] shrink-0 transition-colors"
+                    className="h-5 w-5 shrink-0 transition-colors"
                     style={{ color: isActive ? "#ffffff" : tone }}
                   />
                   {label}
@@ -99,33 +99,33 @@ export function Layout() {
           ))}
         </nav>
         {usage ? (
-          <div className="mt-4 rounded-xl border border-white bg-white/80 p-3 shadow-[0_16px_30px_-26px_rgba(64,84,150,0.6)]">
-            <p className="text-xs font-medium text-slate-700">本周</p>
-            <div className="mt-2.5 grid grid-cols-3 text-center">
+          <div className="mt-5 rounded-xl border border-white bg-white/80 p-3.5 shadow-[0_16px_30px_-26px_rgba(64,84,150,0.6)]">
+            <p className="text-[13px] font-medium text-slate-700">本周</p>
+            <div className="mt-3 grid grid-cols-3 text-center">
               <div>
-                <p className="text-[15px] font-semibold leading-none tabular-nums text-slate-900">
+                <p className="text-lg font-semibold leading-none tabular-nums text-slate-900">
                   {usage.week.streak_days}
-                  <span className="ml-0.5 text-[10px] font-normal text-slate-400">天</span>
+                  <span className="ml-0.5 text-[11px] font-normal text-slate-400">天</span>
                 </p>
-                <p className="mt-1 text-[10px] text-slate-500">连续学习</p>
+                <p className="mt-1.5 text-[11px] text-slate-500">连续学习</p>
               </div>
               <div className="border-l border-slate-100">
-                <p className="text-[15px] font-semibold leading-none tabular-nums text-slate-900">
+                <p className="text-lg font-semibold leading-none tabular-nums text-slate-900">
                   {usage.week.answers}
                 </p>
-                <p className="mt-1 text-[10px] text-slate-500">答题</p>
+                <p className="mt-1.5 text-[11px] text-slate-500">答题</p>
               </div>
               <div className="border-l border-slate-100">
-                <p className="text-[15px] font-semibold leading-none tabular-nums text-slate-900">
+                <p className="text-lg font-semibold leading-none tabular-nums text-slate-900">
                   {usage.week.questions}
                 </p>
-                <p className="mt-1 text-[10px] text-slate-500">出题</p>
+                <p className="mt-1.5 text-[11px] text-slate-500">出题</p>
               </div>
             </div>
           </div>
         ) : null}
         {usage ? (
-          <div className="mt-2.5 space-y-2 rounded-xl border border-white bg-white/80 p-3 text-xs shadow-[0_16px_30px_-26px_rgba(64,84,150,0.6)]">
+          <div className="mt-3 space-y-2.5 rounded-xl border border-white bg-white/80 p-3.5 text-[13px] shadow-[0_16px_30px_-26px_rgba(64,84,150,0.6)]">
             <p className="font-medium text-slate-700">今日用量</p>
             <div className="space-y-1">
               <div className="flex justify-between text-slate-500">
@@ -154,7 +154,7 @@ export function Layout() {
             </p>
           </div>
         ) : null}
-        <div className="mt-auto rounded-xl border border-white bg-white/80 p-2.5">
+        <div className="mt-auto rounded-xl border border-white bg-white/80 p-3">
           {user ? (
             <div className="flex items-center gap-1">
               <Link
@@ -165,25 +165,25 @@ export function Layout() {
                   <img
                     src={`${user.avatar}?v=${user.avatar_version}`}
                     alt=""
-                    className="h-8 w-8 shrink-0 rounded-full border border-white object-cover shadow-[0_4px_10px_-6px_rgba(30,58,138,0.6)]"
+                    className="h-9 w-9 shrink-0 rounded-full border border-white object-cover shadow-[0_4px_10px_-6px_rgba(30,58,138,0.6)]"
                   />
                 ) : (
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-sky-400 to-indigo-600 text-xs font-semibold uppercase text-white">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-sky-400 to-indigo-600 text-[13px] font-semibold uppercase text-white">
                     {user.login.slice(0, 1)}
                   </span>
                 )}
-                <span className="truncate text-xs font-medium text-slate-700">{user.login}</span>
+                <span className="truncate text-[13px] font-medium text-slate-700">{user.login}</span>
               </Link>
               <button
                 className="rounded-lg p-1.5 text-slate-400 transition hover:bg-white hover:text-rose-600"
                 onClick={() => void logout().then(() => window.location.reload())}
                 aria-label="退出登录"
               >
-                <LogOut className="h-4 w-4" />
+                <LogOut className="h-[18px] w-[18px]" />
               </button>
             </div>
           ) : (
-            <a href="/api/auth/login" className="text-xs font-medium text-slate-700 hover:underline">
+            <a href="/api/auth/login" className="text-[13px] font-medium text-slate-700 hover:underline">
               GitHub 登录
             </a>
           )}
