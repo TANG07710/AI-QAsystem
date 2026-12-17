@@ -1,6 +1,6 @@
 import { ArrowLeft, Lightbulb, Loader2, PanelLeftClose, RefreshCw, Send, SkipForward, Sparkles, TrendingDown, TrendingUp } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { EvaluationCard } from "../components/evaluation-card";
 import { CallStage } from "../components/call-stage";
 import { TutorStage } from "../components/tutor-stage";
@@ -169,12 +169,15 @@ export function ConversationPage() {
     void load();
   }, [load]);
 
-  // 从工种页选「会话式」进入时直接拉起通话；state 用完即清，避免前进/后退重复自动通话。
+  // 从工种页选「会话式」进入时直接拉起通话；只清 autoCall，保留返回来源。
   useEffect(() => {
-    const state = location.state as { autoCall?: boolean } | null;
+    const state = location.state as { autoCall?: boolean; from?: string } | null;
     if (!state?.autoCall || !detail || autoCallRef.current) return;
     autoCallRef.current = true;
-    navigate(location.pathname, { replace: true, state: null });
+    navigate(location.pathname, {
+      replace: true,
+      state: state.from ? { from: state.from } : null,
+    });
     startCall();
   }, [detail, location.pathname, location.state, navigate]);
 
@@ -1005,15 +1008,30 @@ export function ConversationPage() {
     );
   }
 
+  /** 优先回到进入对话前的页面（工种页等，刷新后仍保留）；直接打开链接时退到所属技术栈。 */
+  function goBack() {
+    const from = (location.state as { from?: string } | null)?.from;
+    if (from) {
+      navigate(from);
+      return;
+    }
+    if (location.key !== "default") {
+      navigate(-1);
+      return;
+    }
+    navigate(detail ? `/stacks/${detail.conversation.tech_stack_id}` : "/stacks");
+  }
+
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
-      <Link
-        to={detail ? `/stacks/${detail.conversation.tech_stack_id}` : "/"}
-        className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-900"
+      <button
+        type="button"
+        className="inline-flex w-fit items-center gap-1 text-sm text-slate-500 hover:text-slate-900"
+        onClick={goBack}
       >
         <ArrowLeft className="h-4 w-4" />
-        返回技术栈
-      </Link>
+        返回上一级
+      </button>
 
       <header className="flex items-center justify-between gap-3">
         <h1 className="text-xl font-semibold">{detail?.conversation.title || "对话"}</h1>

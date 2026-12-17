@@ -76,7 +76,10 @@ export function JobTypePage() {
         `${choiceStack.name} 学习`,
       );
       navigate(`/conversations/${conversation.id}`, {
-        state: style === "call" ? { autoCall: true } : undefined,
+        state: {
+          from: `/job-types/${id}`,
+          ...(style === "call" ? { autoCall: true } : {}),
+        },
       });
     } catch (exc) {
       setCreateError(exc instanceof Error ? exc.message : "创建对话失败");
