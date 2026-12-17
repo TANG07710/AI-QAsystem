@@ -1,14 +1,48 @@
-import { Compass, History, Layers, LogOut } from "lucide-react";
+import { LogOut } from "lucide-react";
 import { useEffect, useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import { api, currentUser, logout, type CurrentUser, type Usage } from "../lib/api";
 import { cn } from "../lib/cn";
+import { CompassSolid, HistorySolid, LayersSolid } from "./nav-icons";
 
 const NAV = [
-  { to: "/", label: "学习方向", icon: Compass, end: true },
-  { to: "/stacks", label: "技术栈库", icon: Layers, end: false },
-  { to: "/records", label: "学习记录", icon: History, end: false },
+  { to: "/", label: "学习方向", icon: CompassSolid, end: true, tone: "#4f7cff" },
+  { to: "/stacks", label: "技术栈库", icon: LayersSolid, end: false, tone: "#7c5cf5" },
+  { to: "/records", label: "学习记录", icon: HistorySolid, end: false, tone: "#0d9488" },
 ];
+
+function DuckMark() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-[26px] w-[26px]" aria-hidden="true">
+      <defs>
+        <linearGradient id="yaya-duck-body" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#ffdf85" />
+          <stop offset="1" stopColor="#ffbf4d" />
+        </linearGradient>
+        <linearGradient id="yaya-duck-beak" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#ff9f43" />
+          <stop offset="1" stopColor="#f97316" />
+        </linearGradient>
+      </defs>
+      <circle cx="10.6" cy="11.6" r="7.1" fill="url(#yaya-duck-body)" />
+      <path
+        d="M16.6 10.85c2.1-.42 4.5-.44 5.6.06.97.44 1.02 1.62.15 2.18-1.2.77-3.5 1.3-5.6 1.24-.66-.02-1.15-.57-1.15-1.23v-1c0-.6.4-1.1.99-1.25z"
+        fill="url(#yaya-duck-beak)"
+      />
+      <ellipse cx="8.2" cy="7.3" rx="2.6" ry="1.5" fill="#ffffff" opacity="0.5" transform="rotate(-24 8.2 7.3)" />
+      <circle cx="13.4" cy="9.3" r="1.25" fill="#26314a" />
+      <circle cx="13.8" cy="8.85" r="0.42" fill="#ffffff" />
+      <path
+        d="M17.2 13.15c1.5-.05 3.1-.25 4.4-.62"
+        stroke="#e26a12"
+        strokeWidth="0.8"
+        strokeLinecap="round"
+        opacity="0.45"
+        fill="none"
+      />
+    </svg>
+  );
+}
 
 export function Layout() {
   const [user, setUser] = useState<CurrentUser | null>(null);
@@ -23,8 +57,8 @@ export function Layout() {
     <div className="flex min-h-screen">
       <aside className="flex w-56 shrink-0 flex-col border-r border-white/70 bg-white/65 p-4 backdrop-blur-xl">
         <div className="mb-6 flex items-center gap-2.5 px-1">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-sky-400 to-violet-500 text-sm font-semibold text-white shadow-[0_10px_18px_-10px_rgba(96,165,250,0.9)]">
-            鸭
+          <span className="flex h-[38px] w-[38px] items-center justify-center rounded-xl bg-gradient-to-br from-[#5b8cff] to-[#8b5cf6] shadow-[0_12px_22px_-12px_rgba(91,140,255,0.9)]">
+            <DuckMark />
           </span>
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold text-slate-900">鸭鸭学习助手</p>
@@ -32,7 +66,7 @@ export function Layout() {
           </div>
         </div>
         <nav className="space-y-1">
-          {NAV.map(({ to, label, icon: Icon, end }) => (
+          {NAV.map(({ to, label, icon: Icon, end, tone }) => (
             <NavLink
               key={to}
               to={to}
@@ -46,8 +80,15 @@ export function Layout() {
                 )
               }
             >
-              <Icon className="h-4 w-4" />
-              {label}
+              {({ isActive }) => (
+                <>
+                  <Icon
+                    className="h-[18px] w-[18px] shrink-0 transition-colors"
+                    style={{ color: isActive ? "#ffffff" : tone }}
+                  />
+                  {label}
+                </>
+              )}
             </NavLink>
           ))}
         </nav>
