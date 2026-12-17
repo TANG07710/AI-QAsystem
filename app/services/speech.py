@@ -5,6 +5,7 @@
 
 import difflib
 import hashlib
+import itertools
 import os
 import re
 import subprocess
@@ -73,6 +74,55 @@ def normalize_terms(text: str) -> str:
         return close[0] if close else token
 
     return re.sub(r"[A-Za-z][A-Za-z0-9]*", fix, text)
+
+
+_CJK = re.compile(r"[\u4e00-\u9fff]")
+_VOWELS = re.compile(r"[aeiouAEIOU]")
+
+
+def looks_like_garbage(text: str) -> bool:
+    """识别 Whisper 在噪声/静音上幻觉出的无意义文本。
+
+    典型样本："22 H O S S S S..."、"水碗碗碗"、"ח"、"X3"。正常作答里
+    单字符、连续重复超过 4 个同一字符、字符种类不足 30%、短片段占比
+    过半，都几乎不可能是用户说出的话。
+    """
+    compact = re.sub(r"[\s\W_]+", "", text)
+    if len(compact) <= 1:
+        return True
+    if len(compact) <= 3 and not _CJK.search(compact) and not _VOWELS.search(compact):
+        return True
+    if len(compact) < 6:
+        return False
+    if len(set(compact)) / len(compact) < 0.3:
+        return True
+    run = max(len(list(group)) for _, group in itertools.groupby(compact))
+    if run >= 5:
+        return True
+    for size in (2, 3):
+        if len(compact) < size * 4:
+            continue
+        for start in range(min(8, len(compact) - size)):
+            chunk = compact[start : start + size]
+            if compact.count(chunk) * size >= len(compact) * 0.5:
+                return True
+    return False
+
+
+def _low_confidence(segments: list[dict]) -> bool:
+    """按 Whisper 的置信度指标判断整段是否更像底噪而不是人声。"""
+    if not segments:
+        return False
+    weights = [max(segment["end"] - segment["start"], 0.0) for segment in segments]
+    total = sum(weights) or 1.0
+    no_speech = sum(segment["no_speech_prob"] * weight for segment, weight in zip(segments, weights)) / total
+    logprob = sum(segment["avg_logprob"] * weight for segment, weight in zip(segments, weights)) / total
+    compression = max(segment["compression_ratio"] for segment in segments)
+    if no_speech > 0.65 and logprob < -0.45:
+        return True
+    if logprob < -1.0:
+        return True
+    return compression > 2.6
 
 
 def clean_for_speech(text: str) -> str:
@@ -184,7 +234,17 @@ class SpeechService:
                 initial_prompt=prompt,
                 condition_on_previous_text=False,
             )
-        return normalize_terms(result["text"].strip())
+        text = normalize_terms(result["text"].strip())
+        if not text:
+            return ""
+        rms = float(np.sqrt(np.mean(np.square(audio))))
+        if (
+            rms < 0.0015
+            or looks_like_garbage(text)
+            or _low_confidence(result.get("segments") or [])
+        ):
+            return ""
+        return text
 
 
 service = SpeechService()

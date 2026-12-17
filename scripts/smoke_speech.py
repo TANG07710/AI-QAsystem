@@ -24,7 +24,7 @@ os.environ.setdefault("JWT_SECRET", "smoke-test-secret")
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.services.speech import clean_for_speech, normalize_terms
+from app.services.speech import clean_for_speech, looks_like_garbage, normalize_terms
 
 client = TestClient(app)
 checks: list[tuple[str, bool, str]] = []
@@ -103,6 +103,32 @@ empty = client.post(
     "/api/speech/asr", files={"file": ("empty.aiff", b"", "audio/aiff")}
 )
 check("空录音被拒", empty.status_code == 400, str(empty.json()))
+
+silence_path = Path(work_dir) / "silence.wav"
+with wave.open(str(silence_path), "wb") as handle:
+    handle.setnchannels(1)
+    handle.setsampwidth(2)
+    handle.setframerate(16000)
+    handle.writeframes(b"\x00\x00" * 24000)
+silent = client.post(
+    "/api/speech/asr",
+    files={"file": ("silence.wav", silence_path.read_bytes(), "audio/wav")},
+)
+check(
+    "1.5 秒静音返回空文本，不产生幻觉",
+    silent.status_code == 200 and silent.json().get("text") == "",
+    str(silent.json()),
+)
+
+check(
+    "幻觉文本被识别为噪声",
+    looks_like_garbage("22 H O S S S S S S S S S S")
+    and looks_like_garbage("ח")
+    and looks_like_garbage("X3")
+    and looks_like_garbage("手放纺手放纺手放纺")
+    and not looks_like_garbage("defer 的执行顺序是后进先出")
+    and not looks_like_garbage("Go 里 defer 会在函数返回时执行"),
+)
 
 check(
     "术语归一化：Differ/Defur → defer",
