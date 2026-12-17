@@ -178,7 +178,7 @@ export function ConversationPage() {
       replace: true,
       state: state.from ? { from: state.from } : null,
     });
-    startCall();
+    startCall({ auto: true });
   }, [detail, location.pathname, location.state, navigate]);
 
   async function run(label: string, action: () => Promise<unknown>) {
@@ -400,19 +400,6 @@ export function ConversationPage() {
     void startListening();
   }
 
-  useEffect(() => {
-    let cancelled = false;
-    navigator.permissions
-      ?.query({ name: "microphone" as PermissionName })
-      .then((status) => {
-        if (!cancelled && status.state === "granted") void startListening();
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
   async function enableCamera(): Promise<void> {
     if (!navigator.mediaDevices?.getUserMedia) {
       setCameraBlocked(true);
@@ -434,13 +421,13 @@ export function ConversationPage() {
     }
   }
 
-  function startCall() {
+  /** 只切换界面，麦克风始终由用户点按钮开启；摄像头仅在显式点击「视频对话」时打开。 */
+  function startCall({ auto = false }: { auto?: boolean } = {}) {
     setCallMode(true);
     setPanelOpen(true);
     setCallSeconds(0);
     setSheetOpen(false);
-    void enableCamera();
-    if (!micOn) void startListening();
+    if (!auto) void enableCamera();
   }
 
   function endCall() {
@@ -547,7 +534,7 @@ export function ConversationPage() {
             speechEnabledRef.current = false;
             playerRef.current?.stop();
           }}
-          onStartCall={startCall}
+          onStartCall={() => startCall()}
         />
       )}
 
