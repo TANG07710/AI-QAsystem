@@ -143,6 +143,7 @@ class ConversationOut(BaseModel):
     title: str
     status: str
     scope_chapter_ids: list[int] | None
+    preview: str = ""
 
 
 class MessageCreate(BaseModel):

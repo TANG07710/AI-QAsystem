@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { Layout } from "./components/layout";
 import { ConversationPage } from "./pages/conversation";
 import { JobTypePage } from "./pages/job-type";
+import { RecordDetailPage } from "./pages/record-detail";
 import { RecordsPage } from "./pages/records";
 import { StackPage } from "./pages/stack";
 import { StacksPage } from "./pages/stacks";
@@ -17,6 +18,7 @@ export function App() {
         <Route path="/stacks/:stackId" element={<StackPage />} />
         <Route path="/conversations/:conversationId" element={<ConversationPage />} />
         <Route path="/records" element={<RecordsPage />} />
+        <Route path="/records/:conversationId" element={<RecordDetailPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

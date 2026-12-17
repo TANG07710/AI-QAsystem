@@ -12,21 +12,13 @@ import {
   MessagesSquare,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { Chip } from "../components/chip";
 import { TechIcon } from "../components/tech-icon";
 import { Badge, Card, EmptyState } from "../components/ui";
 import { api, type Conversation, type Evaluation, type TechStack } from "../lib/api";
 import { cn } from "../lib/cn";
-
-function Chip({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
-  return (
-    <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-600">
-      <Icon className="h-3.5 w-3.5 text-slate-400" />
-      {children}
-    </span>
-  );
-}
 
 function SectionTitle({
   icon: Icon,
@@ -149,7 +141,7 @@ export function RecordsPage() {
               return (
                 <Link
                   key={conversation.id}
-                  to={`/conversations/${conversation.id}`}
+                  to={`/records/${conversation.id}`}
                   className="group flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs transition hover:border-slate-300 hover:shadow-md hover:shadow-slate-200/60"
                 >
                   <TechIcon
@@ -160,6 +152,9 @@ export function RecordsPage() {
                     <p className="truncate text-sm font-semibold text-slate-900">
                       {conversation.title || "未命名对话"}
                     </p>
+                    {conversation.preview ? (
+                      <p className="mt-0.5 truncate text-xs text-slate-500">{conversation.preview}</p>
+                    ) : null}
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
                       <Chip icon={Layers}>{stackName(conversation.tech_stack_id)}</Chip>
                       <Badge

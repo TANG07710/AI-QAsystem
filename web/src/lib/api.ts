@@ -114,6 +114,7 @@ export interface Conversation {
   title: string;
   status: string;
   scope_chapter_ids: number[] | null;
+  preview?: string;
 }
 
 export interface Message {

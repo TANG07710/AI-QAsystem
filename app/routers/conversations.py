@@ -30,6 +30,12 @@ router = APIRouter(prefix="/api", tags=["conversations"])
 
 ASKED_LIMIT = 5
 STEM_MAX_CHARS = 60
+PREVIEW_MAX_CHARS = 80
+
+
+def _preview_text(content: str) -> str:
+    text = " ".join(content.split())
+    return text if len(text) <= PREVIEW_MAX_CHARS else f"{text[: PREVIEW_MAX_CHARS - 1]}…"
 
 
 def _asked_stems(session: Session, conversation_id: int) -> list[str]:
@@ -93,11 +99,32 @@ def list_conversations(
     tech_stack_id: int | None = None,
     user: User = Depends(get_current_user),
     session: Session = Depends(get_db),
-) -> list[Conversation]:
+) -> list[ConversationOut]:
     query = session.query(Conversation).filter(Conversation.user_id == user.id)
     if tech_stack_id is not None:
         query = query.filter(Conversation.tech_stack_id == tech_stack_id)
-    return query.order_by(Conversation.id.desc()).all()
+    conversations = query.order_by(Conversation.id.desc()).all()
+    previews: dict[int, str] = {}
+    if conversations:
+        rows = (
+            session.query(Message.conversation_id, Message.content)
+            .filter(
+                Message.conversation_id.in_([conversation.id for conversation in conversations]),
+                Message.role == "user",
+                Message.kind == "text",
+            )
+            .order_by(Message.id)
+            .all()
+        )
+        # 按 id 升序遍历，后面的覆盖前面的，最终留下每个对话最近一条用户文本。
+        for conversation_id, content in rows:
+            previews[conversation_id] = _preview_text(content)
+    return [
+        ConversationOut.model_validate(conversation).model_copy(
+            update={"preview": previews.get(conversation.id, "")}
+        )
+        for conversation in conversations
+    ]
 
 
 @router.get("/conversations/{conversation_id}", response_model=ConversationDetail)
