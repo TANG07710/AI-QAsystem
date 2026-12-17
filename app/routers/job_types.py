@@ -17,6 +17,7 @@ from app.schemas import (
     TechStackOut,
 )
 from app.services.icons import icon_response, remove_icon_files, save_icon
+from app.services.naming import clean_stack_name
 from app.templates import JOB_TYPE_TEMPLATES, find_template
 
 router = APIRouter(prefix="/api", tags=["job-types"])
@@ -219,7 +220,7 @@ def add_tech_stack(
     session: Session = Depends(get_db),
 ) -> TechStack:
     job_type = _owned_job_type(session, user, job_type_id)
-    name = payload.name.strip()
+    name = clean_stack_name(payload.name)
     stack = (
         session.query(TechStack)
         .filter(TechStack.user_id == user.id, TechStack.name == name)

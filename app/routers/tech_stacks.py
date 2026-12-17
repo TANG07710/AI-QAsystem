@@ -24,6 +24,7 @@ from app.models import (
 from app.schemas import SearchHit, TechStackCreate, TechStackOut
 from app.services.embedder import get_embedder
 from app.services.icons import icon_response, remove_icon_files, save_icon
+from app.services.naming import clean_stack_name
 from app.services.retriever import Retriever
 from app.services.vectorstore import get_vector_store
 
@@ -47,9 +48,10 @@ def create_stack(
     user: User = Depends(get_current_user),
     session: Session = Depends(get_db),
 ) -> TechStack:
+    name = clean_stack_name(payload.name)
     duplicate = (
         session.query(TechStack)
-        .filter(TechStack.user_id == user.id, TechStack.name == payload.name)
+        .filter(TechStack.user_id == user.id, TechStack.name == name)
         .one_or_none()
     )
     if duplicate is not None:
@@ -59,7 +61,7 @@ def create_stack(
         raise HTTPException(
             status_code=409, detail=f"技术栈数量已达上限 {settings.max_stacks_per_user} 个"
         )
-    stack = TechStack(user_id=user.id, name=payload.name, icon=payload.icon)
+    stack = TechStack(user_id=user.id, name=name, icon=payload.icon)
     session.add(stack)
     session.commit()
     return stack
