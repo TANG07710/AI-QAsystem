@@ -1,26 +1,11 @@
 import { Compass, LayoutGrid, List, Plus, Search } from "lucide-react";
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties } from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { TechIcon } from "../components/tech-icon";
-import { Button, Card, EmptyState, Input, Progress } from "../components/ui";
+import { Badge, Button, Card, EmptyState, Input, Progress } from "../components/ui";
 import { api, type JobTypeCard, type JobTypeTemplate } from "../lib/api";
 import { jobColor } from "../lib/job-tone";
-
-function TonePill({ tone, children }: { tone: string; children: ReactNode }) {
-  return (
-    <span
-      className="inline-flex shrink-0 items-center rounded-full border px-2.5 py-1 text-xs font-medium whitespace-nowrap"
-      style={{
-        background: `color-mix(in srgb, ${tone} 10%, #ffffff)`,
-        borderColor: `color-mix(in srgb, ${tone} 24%, #ffffff)`,
-        color: `color-mix(in srgb, ${tone} 68%, #0f172a)`,
-      }}
-    >
-      {children}
-    </span>
-  );
-}
 
 const FILTERS = [
   { key: "all", label: "全部" },
@@ -218,21 +203,21 @@ export function WorkbenchPage() {
                     </div>
                   </div>
                   <div className="mt-4 space-y-1.5">
-                    <Progress value={card.progress} tone={tone} />
+                    <Progress value={card.progress} />
                     <div className="flex items-center justify-between text-xs text-slate-500">
                       <span>
                         已掌握 {card.mastered_chapters} / {card.total_chapters} 章
                       </span>
-                      <span className="font-medium" style={{ color: tone }}>
+                      <span className="font-medium text-slate-500">
                         {Math.round(card.progress * 100)}%
                       </span>
                     </div>
                   </div>
                 </Link>
                 <div className="mt-4 flex items-center justify-between">
-                  <TonePill tone={tone}>
+                  <Badge tone={done ? "success" : card.has_material ? "info" : "neutral"}>
                     {done ? "已完成" : card.has_material ? "已添加资料" : "未添加资料"}
-                  </TonePill>
+                  </Badge>
                   <button
                     className="text-xs text-slate-400 hover:text-rose-600"
                     onClick={() => void remove(card.id)}
@@ -246,27 +231,24 @@ export function WorkbenchPage() {
         </div>
       ) : (
         <Card className="divide-y divide-slate-100 p-0">
-          {filtered.map((card) => {
-            const tone = jobColor(card.name, card.icon);
-            return (
-              <div key={card.id} className="flex items-center gap-3 px-5 py-3 transition hover:bg-white/60">
-                <TechIcon name={card.name} icon={card.icon} size="sm" />
-                <Link to={`/job-types/${card.id}`} className="flex-1 text-sm font-medium">
-                  {card.name}
-                </Link>
-                <span className="text-xs text-slate-500">{card.stack_count} 个技术栈</span>
-                <TonePill tone={tone}>
-                  已掌握 {card.mastered_chapters} / {card.total_chapters}
-                </TonePill>
-                <button
-                  className="text-xs text-slate-400 hover:text-rose-600"
-                  onClick={() => void remove(card.id)}
-                >
-                  移除
-                </button>
-              </div>
-            );
-          })}
+          {filtered.map((card) => (
+            <div key={card.id} className="flex items-center gap-3 px-5 py-3 transition hover:bg-white/60">
+              <TechIcon name={card.name} icon={card.icon} size="sm" />
+              <Link to={`/job-types/${card.id}`} className="flex-1 text-sm font-medium">
+                {card.name}
+              </Link>
+              <span className="text-xs text-slate-500">{card.stack_count} 个技术栈</span>
+              <Badge tone="neutral">
+                已掌握 {card.mastered_chapters} / {card.total_chapters}
+              </Badge>
+              <button
+                className="text-xs text-slate-400 hover:text-rose-600"
+                onClick={() => void remove(card.id)}
+              >
+                移除
+              </button>
+            </div>
+          ))}
         </Card>
       )}
     </div>
