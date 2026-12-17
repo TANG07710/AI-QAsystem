@@ -67,15 +67,26 @@ export function CallStage({
   const active = (micOn && recorderState !== "idle") || playState !== "idle";
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-[#eeecfa]">
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0"
-        style={{
-          background:
-            "radial-gradient(ellipse 60% 46% at 50% 46%, rgba(255,164,128,0.18), rgba(238,236,250,0) 70%)",
-        }}
-      />
+    <div className="liquid-glass-scene relative flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+        <div
+          className="absolute -left-[12%] top-[-14%] h-[46vw] w-[46vw] animate-[glass-drift-a_46s_ease-in-out_infinite] rounded-full blur-[80px]"
+          style={{ background: "rgba(255,202,214,0.55)" }}
+        />
+        <div
+          className="absolute -right-[10%] top-[-8%] h-[42vw] w-[42vw] animate-[glass-drift-b_54s_ease-in-out_infinite] rounded-full blur-[80px]"
+          style={{ background: "rgba(206,215,255,0.6)" }}
+        />
+        <div
+          className="absolute -bottom-[18%] left-[6%] h-[40vw] w-[40vw] animate-[glass-drift-b_62s_ease-in-out_infinite] rounded-full blur-[80px]"
+          style={{ background: "rgba(210,244,232,0.55)" }}
+        />
+        <div
+          className="absolute bottom-[-10%] right-[2%] h-[34vw] w-[34vw] animate-[glass-drift-a_58s_ease-in-out_infinite] rounded-full blur-[80px]"
+          style={{ background: "rgba(226,216,255,0.5)" }}
+        />
+        <div className="liquid-glass-grain absolute inset-0" />
+      </div>
 
       <div className="relative flex items-start justify-between gap-3 px-4 pb-2 pt-4">
         <div className="min-w-0">
@@ -83,7 +94,7 @@ export function CallStage({
           <p className="truncate text-xs text-slate-500">鸭鸭学习助手 · 技术导师</p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <span className="rounded-full bg-white/70 px-2.5 py-1 text-xs font-medium tabular-nums text-slate-600 ring-1 ring-slate-900/5">
+          <span className="glass-panel rounded-full px-2.5 py-1 text-xs font-medium tabular-nums text-slate-600">
             {formatDuration(seconds)}
           </span>
           <button
@@ -98,7 +109,7 @@ export function CallStage({
       </div>
 
       <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center px-6">
-        <OrbAvatar speaking={speaking} className="h-36 w-36 shrink-0 sm:h-52 sm:w-52" />
+        <OrbAvatar speaking={speaking} reflection className="h-40 w-40 shrink-0 sm:h-56 sm:w-56" />
         <p className="mt-4 text-lg font-semibold text-slate-900">鸭鸭老师</p>
         <p className="mt-0.5 text-xs text-slate-500">技术导师</p>
         <p className={cn("mt-2 text-sm font-medium", active ? "text-orange-500" : "text-slate-400")}>
@@ -110,7 +121,7 @@ export function CallStage({
           </p>
         ) : null}
 
-        <div className="absolute bottom-1 right-3 w-28 overflow-hidden rounded-xl bg-slate-900/90 shadow-lg ring-1 ring-black/10 sm:bottom-2 sm:right-5 sm:w-44">
+        <div className="absolute bottom-1 right-3 w-28 overflow-hidden rounded-2xl bg-white/40 shadow-xl ring-1 ring-white/70 backdrop-blur-md sm:bottom-2 sm:right-5 sm:w-44">
           <div className="relative aspect-[4/3]">
             {cameraOn ? (
               <video
@@ -129,11 +140,11 @@ export function CallStage({
                 onClick={onToggleCamera}
               >
                 {cameraBlocked ? (
-                  <CameraOff className="h-4 w-4 text-white/45 sm:h-5 sm:w-5" />
+                  <CameraOff className="h-4 w-4 text-slate-400 sm:h-5 sm:w-5" />
                 ) : (
-                  <Camera className="h-4 w-4 text-white/45 sm:h-5 sm:w-5" />
+                  <Camera className="h-4 w-4 text-slate-400 sm:h-5 sm:w-5" />
                 )}
-                <span className="text-[10px] leading-tight text-white/55">
+                <span className="text-[10px] leading-tight text-slate-500">
                   {cameraBlocked ? "摄像头不可用" : "开启摄像头"}
                 </span>
               </button>
@@ -153,14 +164,14 @@ export function CallStage({
       </div>
 
       {caption ? (
-        <p className="relative mx-auto line-clamp-3 max-w-2xl px-6 pb-2 text-center text-sm leading-relaxed text-slate-700">
+        <p className="glass-panel relative mx-auto mb-2 line-clamp-3 max-w-2xl rounded-2xl px-5 py-2.5 text-center text-sm leading-relaxed text-slate-700">
           <span className="font-medium text-orange-500">鸭鸭老师：</span>
           {caption}
         </p>
       ) : null}
 
       <div className="relative flex items-center justify-center gap-3 px-3 pb-4 pt-1">
-        <div className="flex items-center gap-0.5 rounded-full bg-white/80 p-1 ring-1 ring-slate-900/5">
+        <div className="glass-panel flex items-center gap-0.5 rounded-full p-1">
           {voices.map((item) => (
             <button
               key={item.id}
@@ -168,7 +179,9 @@ export function CallStage({
               aria-pressed={voice === item.id}
               className={cn(
                 "rounded-full px-2 py-1 text-xs font-medium transition",
-                voice === item.id ? "bg-slate-900 text-white" : "text-slate-500 hover:text-slate-900",
+                voice === item.id
+                  ? "bg-slate-900/85 text-white shadow-sm"
+                  : "text-slate-500 hover:text-slate-900",
               )}
               onClick={() => onVoiceChange(item.id)}
             >
@@ -185,7 +198,7 @@ export function CallStage({
               ? "bg-rose-500 text-white shadow-rose-500/30"
               : micOn
                 ? "bg-slate-900 text-white hover:bg-slate-700"
-                : "bg-white text-slate-500 ring-1 ring-slate-900/10 hover:text-slate-900",
+                : "glass-panel text-slate-500 hover:text-slate-900",
           )}
           onClick={onToggleMic}
         >
@@ -200,7 +213,7 @@ export function CallStage({
         <button
           type="button"
           className={cn(
-            "inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium text-slate-500 ring-1 ring-slate-900/5 transition hover:text-slate-900",
+            "glass-panel inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium text-slate-500 transition hover:text-slate-900",
             playState === "idle" && "invisible",
           )}
           onClick={onStopSpeaking}

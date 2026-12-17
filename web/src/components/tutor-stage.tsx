@@ -62,7 +62,13 @@ export function TutorStage({
   return (
     <section className="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200">
       <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-stretch">
-        <div className="flex h-56 w-full shrink-0 items-center justify-center rounded-xl bg-[#eeecfa] sm:w-52">
+        <div
+          className="flex h-56 w-full shrink-0 items-center justify-center rounded-xl sm:w-52"
+          style={{
+            background:
+              "radial-gradient(ellipse at 50% 42%, #f2effb 0%, #eef3f7 70%, #f7f5fc 100%)",
+          }}
+        >
           <OrbAvatar speaking={speaking} className="h-36 w-36" />
         </div>
 
