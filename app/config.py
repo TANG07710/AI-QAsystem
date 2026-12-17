@@ -34,6 +34,7 @@ class Settings(BaseSettings):
 
     github_client_id: str = ""
     github_client_secret: str = ""
+    github_redirect_uri: str = "http://localhost:8000/api/auth/callback"
     jwt_secret: str = ""
     whitelist_logins: str = ""
     dev_login: bool = False

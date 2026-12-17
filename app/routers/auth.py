@@ -5,7 +5,7 @@ from urllib.parse import urlencode
 
 import httpx
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -128,6 +128,12 @@ def _is_allowed(session: Session, login: str) -> bool:
     return exists is not None
 
 
+def _frontend_url(request: Request) -> str:
+    # 回调直达后端 8000，登录后要送回 Vite 的 5173；按回调进来的主机名拼，局域网登录也能回对地址。
+    host = request.url.hostname or "localhost"
+    return f"{request.url.scheme}://{host}:5173"
+
+
 @router.get("/login")
 def login(session: Session = Depends(get_db)) -> RedirectResponse:
     if not settings.github_client_id:
@@ -138,13 +144,23 @@ def login(session: Session = Depends(get_db)) -> RedirectResponse:
             return response
         raise HTTPException(status_code=500, detail="未配置 GitHub OAuth 应用")
     query = urlencode(
-        {"client_id": settings.github_client_id, "scope": "read:user", "state": secrets.token_urlsafe(16)}
+        {
+            "client_id": settings.github_client_id,
+            "redirect_uri": settings.github_redirect_uri,
+            "scope": "read:user",
+            "state": secrets.token_urlsafe(16),
+        }
     )
     return RedirectResponse(f"{AUTHORIZE_URL}?{query}")
 
 
 @router.get("/callback")
-def callback(code: str, state: str | None = None, session: Session = Depends(get_db)) -> RedirectResponse:
+def callback(
+    code: str,
+    request: Request,
+    state: str | None = None,
+    session: Session = Depends(get_db),
+) -> RedirectResponse:
     try:
         with httpx.Client(
             timeout=15, trust_env=False, proxy=settings.outbound_proxy or None
@@ -156,6 +172,7 @@ def callback(code: str, state: str | None = None, session: Session = Depends(get
                     "client_id": settings.github_client_id,
                     "client_secret": settings.github_client_secret,
                     "code": code,
+                    "redirect_uri": settings.github_redirect_uri,
                     "state": state,
                 },
             )
@@ -175,7 +192,7 @@ def callback(code: str, state: str | None = None, session: Session = Depends(get
     if not _is_allowed(session, login_name):
         raise HTTPException(status_code=403, detail=f"{login_name} 不在访问白名单内")
     user = _upsert_user(session, data)
-    response = RedirectResponse("/")
+    response = RedirectResponse(_frontend_url(request))
     set_session_cookie(response, user)
     return response
 
