@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
@@ -128,3 +128,17 @@ def get_evaluation(
     if evaluation is None or evaluation.user_id != user.id:
         raise HTTPException(status_code=404, detail="评估记录不存在")
     return evaluation
+
+
+@router.delete("/evaluations/{evaluation_id}", status_code=204)
+def delete_evaluation(
+    evaluation_id: int,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+) -> Response:
+    evaluation = session.get(Evaluation, evaluation_id)
+    if evaluation is None or evaluation.user_id != user.id:
+        raise HTTPException(status_code=404, detail="评估记录不存在")
+    session.delete(evaluation)
+    session.commit()
+    return Response(status_code=204)

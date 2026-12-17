@@ -362,6 +362,8 @@ export const api = {
   listEvaluations: (stackId: number) =>
     request<Evaluation[]>(`/api/tech-stacks/${stackId}/evaluations`),
   getEvaluation: (id: number) => request<Evaluation>(`/api/evaluations/${id}`),
+  deleteEvaluation: (id: number) =>
+    request<void>(`/api/evaluations/${id}`, { method: "DELETE" }),
   createEvaluation: async (stackId: number, chapterId?: number) => {
     const query = chapterId === undefined ? "" : `?chapter_id=${chapterId}`;
     const final = await streamEvents(

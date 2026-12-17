@@ -68,7 +68,11 @@ export function RecordsPage() {
   const [chapterTitles, setChapterTitles] = useState<Record<number, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [pendingDelete, setPendingDelete] = useState<Conversation | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<
+    | { kind: "conversation"; target: Conversation }
+    | { kind: "evaluation"; target: Evaluation }
+    | null
+  >(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
@@ -113,14 +117,23 @@ export function RecordsPage() {
 
   const stackOf = (id: number) => stacks.find((stack) => stack.id === id);
   const stackName = (id: number) => stackOf(id)?.name ?? `#${id}`;
+  const scopeTextOf = (evaluation: Evaluation) =>
+    evaluation.scope === "chapter"
+      ? chapterTitles[evaluation.chapter_id ?? -1] ?? `章节 #${evaluation.chapter_id}`
+      : "技术栈级";
 
   async function confirmDelete() {
     if (!pendingDelete) return;
     setDeleting(true);
     setDeleteError(null);
     try {
-      await api.deleteConversation(pendingDelete.id);
-      setConversations((items) => items.filter((item) => item.id !== pendingDelete.id));
+      if (pendingDelete.kind === "conversation") {
+        await api.deleteConversation(pendingDelete.target.id);
+        setConversations((items) => items.filter((item) => item.id !== pendingDelete.target.id));
+      } else {
+        await api.deleteEvaluation(pendingDelete.target.id);
+        setEvaluations((items) => items.filter((item) => item.id !== pendingDelete.target.id));
+      }
       setPendingDelete(null);
     } catch (exc) {
       setDeleteError(exc instanceof Error ? exc.message : "删除失败");
@@ -203,7 +216,7 @@ export function RecordsPage() {
                     className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
                     onClick={() => {
                       setDeleteError(null);
-                      setPendingDelete(conversation);
+                      setPendingDelete({ kind: "conversation", target: conversation });
                     }}
                   >
                     <Trash2 className="h-4 w-4" />
@@ -233,14 +246,11 @@ export function RecordsPage() {
         ) : (
           evaluations.map((evaluation) => {
             const stack = stackOf(evaluation.tech_stack_id);
-            const scopeText =
-              evaluation.scope === "chapter"
-                ? chapterTitles[evaluation.chapter_id ?? -1] ?? `章节 #${evaluation.chapter_id}`
-                : "技术栈级";
+            const scopeText = scopeTextOf(evaluation);
             const tone =
               LABEL_TONES.find((item) => evaluation.total >= item.min) ?? LABEL_TONES[2];
             return (
-              <Card key={evaluation.id} className="overflow-hidden p-0">
+              <Card key={evaluation.id} className="group overflow-hidden p-0">
                 <div className="flex items-start gap-4 p-5">
                   <TechIcon
                     name={stack?.name ?? `#${evaluation.tech_stack_id}`}
@@ -257,6 +267,18 @@ export function RecordsPage() {
                       <Chip icon={CalendarDays}>{formatWhen(evaluation.created_at)}</Chip>
                     </div>
                   </div>
+                  <button
+                    type="button"
+                    aria-label="删除评估记录"
+                    title="删除评估记录"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-300 transition hover:bg-rose-50 hover:text-rose-600 group-hover:text-slate-400"
+                    onClick={() => {
+                      setDeleteError(null);
+                      setPendingDelete({ kind: "evaluation", target: evaluation });
+                    }}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
                   <div className="shrink-0 text-right">
                     <span
                       className={cn(
@@ -317,10 +339,12 @@ export function RecordsPage() {
               </span>
               <div className="min-w-0">
                 <h2 id="delete-record-title" className="text-base font-semibold">
-                  删除这条对话记录？
+                  {pendingDelete.kind === "conversation" ? "删除这条对话记录？" : "删除这份评估记录？"}
                 </h2>
                 <p className="mt-1 text-sm leading-relaxed text-slate-500">
-                  「{pendingDelete.preview || pendingDelete.title || "未命名对话"}」的对话内容、题目和作答会一并删除，且无法恢复。
+                  {pendingDelete.kind === "conversation"
+                    ? `「${pendingDelete.target.preview || pendingDelete.target.title || "未命名对话"}」的对话内容、题目和作答会一并删除，且无法恢复。`
+                    : `「${stackName(pendingDelete.target.tech_stack_id)} · ${scopeTextOf(pendingDelete.target)}」的评估结论与建议会一并删除，且无法恢复。`}
                 </p>
               </div>
             </div>
