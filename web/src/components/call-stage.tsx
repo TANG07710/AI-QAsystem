@@ -57,12 +57,12 @@ export function CallStage({
       ? "聆听中"
       : recorderState === "transcribing"
         ? "识别中"
-        : !micOn
-          ? "已暂停聆听"
-          : playState === "speaking"
-            ? "说话"
-            : playState === "loading"
-              ? "思考中"
+        : playState === "speaking"
+          ? "说话"
+          : playState === "loading"
+            ? "思考中"
+            : !micOn
+              ? "已暂停聆听"
               : statusHint;
   const active = (micOn && recorderState !== "idle") || playState !== "idle";
 

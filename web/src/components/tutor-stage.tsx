@@ -51,12 +51,12 @@ export function TutorStage({
       ? liveText || "正在听你说…（停顿后自动发送）"
       : recorderState === "transcribing"
         ? "识别中…"
-        : !micOn
-          ? "已暂停聆听，点麦克风继续"
-          : playState === "speaking"
-            ? "老师正在讲解"
-            : playState === "loading"
-              ? "正在组织声音…"
+        : playState === "speaking"
+          ? "老师正在讲解"
+          : playState === "loading"
+            ? "正在组织声音…"
+            : !micOn
+              ? "已暂停聆听，点麦克风继续"
               : statusHint;
 
   return (

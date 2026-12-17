@@ -126,6 +126,33 @@
   }
 }
 
+.orb-wave {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 1px solid rgba(150, 195, 255, 0.55);
+  box-shadow:
+    0 0 22px rgba(130, 180, 255, 0.4),
+    inset 0 0 18px rgba(150, 200, 255, 0.25);
+  opacity: 0;
+  animation: orb-wave 2.8s ease-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes orb-wave {
+  0% {
+    transform: scale(0.92);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
 @keyframes glass-drift-a {
   0%,
   100% {
