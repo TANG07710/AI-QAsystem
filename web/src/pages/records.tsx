@@ -132,7 +132,7 @@ export function RecordsPage() {
   return (
     <div className="mx-auto max-w-4xl space-y-8">
       <header className="flex items-center gap-3">
-        <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-100 to-violet-100 text-sky-700 ring-1 ring-slate-200/70">
+        <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-400 to-violet-500 text-white shadow-[0_12px_22px_-14px_rgba(96,165,250,0.95)]">
           <History className="h-5 w-5" />
         </span>
         <div>
@@ -161,7 +161,7 @@ export function RecordsPage() {
               return (
                 <div
                   key={conversation.id}
-                  className="group flex items-center gap-2 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs transition hover:border-slate-300 hover:shadow-md hover:shadow-slate-200/60"
+                  className="group flex items-center gap-2 rounded-2xl border border-white/90 bg-white/85 p-4 shadow-xs backdrop-blur-[2px] transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md hover:shadow-slate-200/60"
                 >
                   <Link
                     to={`/records/${conversation.id}`}

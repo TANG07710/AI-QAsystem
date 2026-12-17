@@ -1,4 +1,4 @@
-import { LayoutGrid, List, Plus, Search } from "lucide-react";
+import { LayoutGrid, Layers, List, Plus, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { TechIcon } from "../components/tech-icon";
@@ -59,10 +59,15 @@ export function StacksPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      <header className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-semibold">技术栈库</h1>
-          <p className="text-sm text-slate-500">每个技术栈挂自己的资料，章节由资料划分</p>
+      <header className="flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-400 to-violet-500 text-white shadow-[0_12px_22px_-14px_rgba(96,165,250,0.95)]">
+            <Layers className="h-5 w-5" />
+          </span>
+          <div>
+            <h1 className="text-xl font-semibold">技术栈库</h1>
+            <p className="text-sm text-slate-500">每个技术栈挂自己的资料，章节由资料划分</p>
+          </div>
         </div>
         <Button onClick={() => setCreating((value) => !value)}>
           <Plus className="h-4 w-4" />
@@ -124,7 +129,7 @@ export function StacksPage() {
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map(({ stack, progress }) => (
             <Link key={stack.id} to={`/stacks/${stack.id}`}>
-              <Card className="h-full transition hover:border-slate-400">
+              <Card className="h-full transition hover:-translate-y-0.5 hover:shadow-[0_24px_40px_-30px_rgba(64,84,150,0.62)]">
                 <div className="flex items-center gap-3">
                   <TechIcon name={stack.name} icon={stack.icon} />
                   <div className="min-w-0">

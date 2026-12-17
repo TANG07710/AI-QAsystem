@@ -106,7 +106,7 @@ export function JobTypePage() {
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {detail.stacks.map((stack) => (
             <Link key={stack.id} to={`/stacks/${stack.id}`}>
-              <Card className="flex h-full flex-col gap-4 transition hover:border-slate-400">
+              <Card className="flex h-full flex-col gap-4 transition hover:-translate-y-0.5 hover:shadow-[0_24px_40px_-30px_rgba(64,84,150,0.62)]">
                 <div className="flex items-center gap-3">
                   <TechIcon name={stack.name} icon={stack.icon} />
                   <div className="min-w-0 flex-1">
