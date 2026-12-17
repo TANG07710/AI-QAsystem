@@ -1,6 +1,6 @@
 import { ArrowLeft, Lightbulb, Loader2, PanelLeftClose, RefreshCw, Send, SkipForward, Sparkles, TrendingDown, TrendingUp } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { EvaluationCard } from "../components/evaluation-card";
 import { CallStage } from "../components/call-stage";
 import { TutorStage } from "../components/tutor-stage";
@@ -45,6 +45,8 @@ function shift(difficulty: string, delta: number): string {
 export function ConversationPage() {
   const { conversationId } = useParams();
   const id = Number(conversationId);
+  const location = useLocation();
+  const navigate = useNavigate();
 
   const [detail, setDetail] = useState<ConversationDetail | null>(null);
   const [mode, setMode] = useState<"考察" | "答疑">("考察");
@@ -82,6 +84,7 @@ export function ConversationPage() {
   const queuedUtteranceRef = useRef<Blob | null>(null);
   const partialBusyRef = useRef(false);
   const lastPartialRef = useRef(0);
+  const autoCallRef = useRef(false);
   const voiceSendRef = useRef<(text: string) => Promise<void>>(async () => {});
   const stackHintRef = useRef("");
   voiceRef.current = voice;
@@ -165,6 +168,15 @@ export function ConversationPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // 从工种页选「会话式」进入时直接拉起通话；state 用完即清，避免前进/后退重复自动通话。
+  useEffect(() => {
+    const state = location.state as { autoCall?: boolean } | null;
+    if (!state?.autoCall || !detail || autoCallRef.current) return;
+    autoCallRef.current = true;
+    navigate(location.pathname, { replace: true, state: null });
+    startCall();
+  }, [detail, location.pathname, location.state, navigate]);
 
   async function run(label: string, action: () => Promise<unknown>) {
     abortRef.current?.abort();

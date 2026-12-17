@@ -61,6 +61,7 @@ export class LiveListener {
   private processor: ScriptProcessorNode | null = null;
   private gain: GainNode | null = null;
   private active = false;
+  private starting = false;
   private state: MicState = "off";
   private speaking = false;
   private preroll: Float32Array[] = [];
@@ -86,36 +87,41 @@ export class LiveListener {
   }
 
   async start(): Promise<void> {
-    if (this.active) return;
-    if (!navigator.mediaDevices?.getUserMedia) {
-      throw new Error("当前浏览器不支持麦克风采集");
+    if (this.active || this.starting) return;
+    this.starting = true;
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error("当前浏览器不支持麦克风采集");
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      if (!window.isSecureContext) {
+        stream.getTracks().forEach((track) => track.stop());
+        throw new Error("麦克风需要 HTTPS 或 localhost 才能使用");
+      }
+      const context = new AudioContext({ sampleRate: 16000 });
+      const source = context.createMediaStreamSource(stream);
+      const processor = context.createScriptProcessor(FRAME, 1, 1);
+      const gain = context.createGain();
+      gain.gain.value = 0;
+      source.connect(processor);
+      processor.connect(gain);
+      gain.connect(context.destination);
+      processor.onaudioprocess = (event) => {
+        if (!this.active) return;
+        this.handleFrame(new Float32Array(event.inputBuffer.getChannelData(0)));
+      };
+      if (context.state === "suspended") void context.resume();
+      this.stream = stream;
+      this.context = context;
+      this.processor = processor;
+      this.gain = gain;
+      this.active = true;
+      this.setState("listening");
+    } finally {
+      this.starting = false;
     }
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-    });
-    if (!window.isSecureContext) {
-      stream.getTracks().forEach((track) => track.stop());
-      throw new Error("麦克风需要 HTTPS 或 localhost 才能使用");
-    }
-    const context = new AudioContext({ sampleRate: 16000 });
-    const source = context.createMediaStreamSource(stream);
-    const processor = context.createScriptProcessor(FRAME, 1, 1);
-    const gain = context.createGain();
-    gain.gain.value = 0;
-    source.connect(processor);
-    processor.connect(gain);
-    gain.connect(context.destination);
-    processor.onaudioprocess = (event) => {
-      if (!this.active) return;
-      this.handleFrame(new Float32Array(event.inputBuffer.getChannelData(0)));
-    };
-    if (context.state === "suspended") void context.resume();
-    this.stream = stream;
-    this.context = context;
-    this.processor = processor;
-    this.gain = gain;
-    this.active = true;
-    this.setState("listening");
   }
 
   stop(): void {
