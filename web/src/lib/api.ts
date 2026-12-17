@@ -310,6 +310,8 @@ export const api = {
   getStackJobTypes: (stackId: number) =>
     request<JobType[]>(`/api/tech-stacks/${stackId}/job-types`),
   createStack: (name: string) => request<TechStack>("/api/tech-stacks", json({ name })),
+  deleteStack: (stackId: number) =>
+    request<void>(`/api/tech-stacks/${stackId}`, { method: "DELETE" }),
 
   listMaterials: (stackId: number) => request<Material[]>(`/api/tech-stacks/${stackId}/materials`),
   uploadFile: (stackId: number, file: File) => {

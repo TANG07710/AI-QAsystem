@@ -1,11 +1,26 @@
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import get_db
 from app.deps import get_current_user
-from app.models import TechStack, User
+from app.models import (
+    Answer,
+    Chapter,
+    Chunk,
+    Conversation,
+    ConversationSummary,
+    Evaluation,
+    JobTypeTechStack,
+    Material,
+    Message,
+    Question,
+    TechStack,
+    User,
+)
 from app.schemas import SearchHit, TechStackCreate, TechStackOut
 from app.services.embedder import get_embedder
 from app.services.icons import icon_response, remove_icon_files, save_icon
@@ -56,6 +71,76 @@ def list_stacks(
     session: Session = Depends(get_db),
 ) -> list[TechStack]:
     return session.query(TechStack).filter(TechStack.user_id == user.id).all()
+
+
+@router.delete("/{stack_id}", status_code=204)
+def delete_stack(
+    stack_id: int,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+) -> Response:
+    stack = _owned_stack(session, user, stack_id)
+    materials = (
+        session.query(Material).filter(Material.tech_stack_id == stack.id).all()
+    )
+    material_ids = [material.id for material in materials]
+    if material_ids:
+        chunk_ids = [
+            chroma_id
+            for (chroma_id,) in session.query(Chunk.chroma_id).filter(
+                Chunk.material_id.in_(material_ids)
+            )
+        ]
+        get_vector_store().delete(user.id, chunk_ids)
+        session.query(Chunk).filter(Chunk.material_id.in_(material_ids)).delete(
+            synchronize_session=False
+        )
+    conversation_ids = [
+        conversation_id
+        for (conversation_id,) in session.query(Conversation.id).filter(
+            Conversation.tech_stack_id == stack.id
+        )
+    ]
+    if conversation_ids:
+        question_ids = [
+            question_id
+            for (question_id,) in session.query(Question.id).filter(
+                Question.conversation_id.in_(conversation_ids)
+            )
+        ]
+        if question_ids:
+            session.query(Answer).filter(Answer.question_id.in_(question_ids)).delete(
+                synchronize_session=False
+            )
+        session.query(Message).filter(
+            Message.conversation_id.in_(conversation_ids)
+        ).delete(synchronize_session=False)
+        session.query(Question).filter(
+            Question.conversation_id.in_(conversation_ids)
+        ).delete(synchronize_session=False)
+        session.query(ConversationSummary).filter(
+            ConversationSummary.conversation_id.in_(conversation_ids)
+        ).delete(synchronize_session=False)
+        session.query(Conversation).filter(Conversation.id.in_(conversation_ids)).delete(
+            synchronize_session=False
+        )
+    session.query(Evaluation).filter(Evaluation.tech_stack_id == stack.id).delete(
+        synchronize_session=False
+    )
+    session.query(JobTypeTechStack).filter(
+        JobTypeTechStack.tech_stack_id == stack.id
+    ).delete(synchronize_session=False)
+    session.query(Chapter).filter(Chapter.tech_stack_id == stack.id).delete(
+        synchronize_session=False
+    )
+    for material in materials:
+        if material.file_path:
+            Path(material.file_path).unlink(missing_ok=True)
+        session.delete(material)
+    remove_icon_files(_icon_key(stack.id))
+    session.delete(stack)
+    session.commit()
+    return Response(status_code=204)
 
 
 @router.post("/{stack_id}/icon", response_model=TechStackOut)

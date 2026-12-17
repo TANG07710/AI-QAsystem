@@ -1,4 +1,4 @@
-import { LayoutGrid, Layers, List, Plus, Search } from "lucide-react";
+import { LayoutGrid, Layers, List, Loader2, Plus, Search, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { TechIcon } from "../components/tech-icon";
@@ -18,6 +18,9 @@ export function StacksPage() {
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [pendingDelete, setPendingDelete] = useState<TechStack | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   async function load() {
     setLoading(true);
@@ -54,6 +57,21 @@ export function StacksPage() {
       await load();
     } catch (exc) {
       setError(exc instanceof Error ? exc.message : "创建失败");
+    }
+  }
+
+  async function confirmDelete() {
+    if (!pendingDelete) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await api.deleteStack(pendingDelete.id);
+      setItems((list) => list.filter((item) => item.stack.id !== pendingDelete.id));
+      setPendingDelete(null);
+    } catch (exc) {
+      setDeleteError(exc instanceof Error ? exc.message : "删除失败");
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -128,50 +146,127 @@ export function StacksPage() {
       ) : view === "grid" ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map(({ stack, progress }) => (
-            <Link key={stack.id} to={`/stacks/${stack.id}`}>
-              <Card className="h-full transition hover:-translate-y-0.5 hover:shadow-[0_24px_40px_-30px_rgba(64,84,150,0.62)]">
-                <div className="flex items-center gap-3">
-                  <TechIcon name={stack.name} icon={stack.icon} />
-                  <div className="min-w-0">
-                    <p className="truncate font-medium">{stack.name}</p>
-                    <p className="text-xs text-slate-500">
-                      {progress ? `${progress.total_chapters} 章` : "暂无章节"}
-                    </p>
+            <div key={stack.id} className="group relative">
+              <Link to={`/stacks/${stack.id}`} className="block h-full">
+                <Card className="h-full transition hover:-translate-y-0.5 hover:shadow-[0_24px_40px_-30px_rgba(64,84,150,0.62)]">
+                  <div className="flex items-center gap-3">
+                    <TechIcon name={stack.name} icon={stack.icon} />
+                    <div className="min-w-0">
+                      <p className="truncate font-medium">{stack.name}</p>
+                      <p className="text-xs text-slate-500">
+                        {progress ? `${progress.total_chapters} 章` : "暂无章节"}
+                      </p>
+                    </div>
                   </div>
-                </div>
-                {progress ? (
-                  <div className="mt-4 space-y-1.5">
-                    <Progress value={progress.progress} />
-                    <p className="text-xs text-slate-500">
-                      已掌握 {progress.mastered} / {progress.total_chapters} 章
-                    </p>
-                  </div>
-                ) : null}
-              </Card>
-            </Link>
+                  {progress ? (
+                    <div className="mt-4 space-y-1.5">
+                      <Progress value={progress.progress} />
+                      <p className="text-xs text-slate-500">
+                        已掌握 {progress.mastered} / {progress.total_chapters} 章
+                      </p>
+                    </div>
+                  ) : null}
+                </Card>
+              </Link>
+              <button
+                type="button"
+                aria-label="删除技术栈"
+                title="删除技术栈"
+                className="absolute top-3 right-3 flex h-8 w-8 items-center justify-center rounded-full bg-white/95 text-slate-400 opacity-0 shadow-sm ring-1 ring-slate-200 transition hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100 focus-visible:opacity-100"
+                onClick={() => {
+                  setDeleteError(null);
+                  setPendingDelete(stack);
+                }}
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            </div>
           ))}
         </div>
       ) : (
         <Card className="divide-y divide-slate-100 p-0">
           {filtered.map(({ stack, progress }) => (
-            <Link
+            <div
               key={stack.id}
-              to={`/stacks/${stack.id}`}
-              className="flex items-center gap-3 px-5 py-3 hover:bg-slate-50"
+              className="group flex items-center gap-2 px-5 py-3 hover:bg-slate-50"
             >
-              <TechIcon name={stack.name} icon={stack.icon} size="sm" />
-              <span className="flex-1 text-sm font-medium">{stack.name}</span>
-              {progress ? (
-                <>
+              <Link
+                to={`/stacks/${stack.id}`}
+                className="flex min-w-0 flex-1 items-center gap-3"
+              >
+                <TechIcon name={stack.name} icon={stack.icon} size="sm" />
+                <span className="flex-1 text-sm font-medium">{stack.name}</span>
+                {progress ? (
                   <Badge tone={progress.mastered > 0 ? "success" : "neutral"}>
                     {progress.mastered} / {progress.total_chapters} 章
                   </Badge>
-                </>
-              ) : null}
-            </Link>
+                ) : null}
+              </Link>
+              <button
+                type="button"
+                aria-label="删除技术栈"
+                title="删除技术栈"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-300 transition hover:bg-rose-50 hover:text-rose-600 group-hover:text-slate-400 focus-visible:text-slate-400"
+                onClick={() => {
+                  setDeleteError(null);
+                  setPendingDelete(stack);
+                }}
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            </div>
           ))}
         </Card>
       )}
+
+      {pendingDelete ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-stack-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
+            <div className="flex items-start gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-rose-50 text-rose-600 ring-1 ring-rose-100">
+                <Trash2 className="h-4 w-4" />
+              </span>
+              <div className="min-w-0">
+                <h2 id="delete-stack-title" className="text-base font-semibold">
+                  删除技术栈「{pendingDelete.name}」？
+                </h2>
+                <p className="mt-1 text-sm leading-relaxed text-slate-500">
+                  它的资料、章节、对话记录、评估和学习进度会一并删除，且无法恢复。
+                </p>
+              </div>
+            </div>
+            {deleteError ? <p className="mt-3 text-sm text-rose-600">{deleteError}</p> : null}
+            <div className="mt-5 flex justify-end gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={deleting}
+                onClick={() => setPendingDelete(null)}
+              >
+                取消
+              </Button>
+              <Button
+                variant="danger"
+                size="sm"
+                disabled={deleting}
+                onClick={() => void confirmDelete()}
+              >
+                {deleting ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Trash2 className="h-4 w-4" />
+                )}
+                删除
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
