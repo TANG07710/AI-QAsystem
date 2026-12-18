@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# 本地一键启动：模型服务(8080) → 后端(8000) → 前端(5173)。
+# 本地一键启动：后端(8000) → 前端(5173)。文本与语音走云端，embedding 在后端进程内加载。
 # 已在运行的端口会自动跳过；日志写到 logs/，进程号写到 .run/。
-# 用法：./scripts/start.sh [all|model|backend|frontend]
+# 用法：./scripts/start.sh [all|model|backend|frontend]（model 仅用于手动启动本地兜底模型 8080）
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -56,8 +56,8 @@ start_one() {
   exit 1
 }
 
-if [ "$target" = "all" ] || [ "$target" = "model" ]; then
-  # 首次运行会从镜像下载模型；HF_ENDPOINT 已设置时沿用。
+if [ "$target" = "model" ]; then
+  # 本地兜底模型，默认不随 all 启动；首次运行会从镜像下载模型，HF_ENDPOINT 已设置时沿用。
   start_one model 8080 \
     env "HF_ENDPOINT=${HF_ENDPOINT:-https://hf-mirror.com}" \
     .venv/bin/mlx_lm.server \

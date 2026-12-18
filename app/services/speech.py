@@ -1,31 +1,41 @@
-"""本地语音链路：Qwen3-TTS 合成 + Whisper 识别。
+"""云端语音链路：阿里云百炼 Qwen3-TTS 合成 + Fun-ASR 识别。
 
-模型首次调用时加载（各约 1GB），推理加锁串行——单用户场景下避免多路争抢内存。
+文本在本地做 Markdown 清理、录音在本地解码裁静音，再以 HTTP 调百炼同步接口；
+合成结果按「音色 + 文本」缓存到本地，重复播放不再计费。
 """
 
+import base64
 import difflib
 import hashlib
+import io
 import itertools
+import logging
 import os
 import re
 import subprocess
 import tempfile
-import threading
-import time
 import wave
 from pathlib import Path
 
-os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
-
+import httpx
 import numpy as np
 
 from app.config import settings
 
+logger = logging.getLogger(__name__)
+
 VOICES = [
-    {"id": "vivian", "name": "晓雅", "gender": "female"},
-    {"id": "serena", "name": "晓琳", "gender": "female"},
-    {"id": "ryan", "name": "子航", "gender": "male"},
+    {"id": "vivian", "name": "芊悦", "gender": "female"},
+    {"id": "serena", "name": "苏瑶", "gender": "female"},
+    {"id": "ryan", "name": "晨煦", "gender": "male"},
 ]
+
+# 前端沿用的音色 id → qwen3-tts-flash 的系统音色。
+SPEAKERS = {
+    "vivian": "Cherry",
+    "serena": "Serena",
+    "ryan": "Ethan",
+}
 
 ASR_PROMPT = (
     "这是一段中文技术学习对话，可能出现 Go、defer、goroutine、channel、slice、"
@@ -54,7 +64,7 @@ CHINESE_REWRITES = [
     (("够程", "勾程"), "Go 程序"),
 ]
 
-# Whisper 在静音、底噪或含糊音频上常幻觉出的片尾字幕/求赞类固定话术。
+# 语音识别在静音、底噪或含糊音频上常幻觉出的片尾字幕/求赞类固定话术。
 HALLUCINATION_PATTERNS = [
     re.compile(r"字幕志愿者"),
     re.compile(r"字幕(由|制作|提供|翻译|校对|组)"),
@@ -68,8 +78,12 @@ HALLUCINATION_PATTERNS = [
 ]
 
 
+class SpeechUnavailableError(RuntimeError):
+    """云端语音服务调用失败。"""
+
+
 def normalize_terms(text: str) -> str:
-    """把 Whisper 常见的术语误写拉回词表，避免错误直接当成作答提交。"""
+    """把语音识别常见的术语误写拉回词表，避免错误直接当成作答提交。"""
     for variants, fixed in CHINESE_REWRITES:
         for variant in variants:
             text = text.replace(variant, fixed)
@@ -94,7 +108,7 @@ _VOWELS = re.compile(r"[aeiouAEIOU]")
 
 
 def looks_like_garbage(text: str) -> bool:
-    """识别 Whisper 在噪声/静音上幻觉出的无意义文本。
+    """识别语音识别在噪声/静音上幻觉出的无意义文本。
 
     典型样本："22 H O S S S S..."、"水碗碗碗"、"ח"、"X3"。正常作答里
     单字符、连续重复超过 4 个同一字符、字符种类不足 30%、短片段占比
@@ -120,24 +134,6 @@ def looks_like_garbage(text: str) -> bool:
             if compact.count(chunk) * size >= len(compact) * 0.5:
                 return True
     return False
-
-
-def _low_confidence(segments: list[dict]) -> bool:
-    """按 Whisper 的置信度指标判断整段是否更像底噪而不是人声。"""
-    if not segments:
-        return False
-    weights = [max(segment["end"] - segment["start"], 0.0) for segment in segments]
-    total = sum(weights) or 1.0
-    no_speech = sum(segment["no_speech_prob"] * weight for segment, weight in zip(segments, weights)) / total
-    logprob = sum(segment["avg_logprob"] * weight for segment, weight in zip(segments, weights)) / total
-    compression = max(segment["compression_ratio"] for segment in segments)
-    if no_speech > 0.6:
-        return True
-    if no_speech > 0.45 and logprob < -0.45:
-        return True
-    if logprob < -1.0:
-        return True
-    return compression > 2.6
 
 
 def looks_like_hallucination(text: str) -> bool:
@@ -188,57 +184,87 @@ def _ffmpeg_exe() -> str:
     return imageio_ffmpeg.get_ffmpeg_exe()
 
 
+def _generation_url() -> str:
+    return f"{settings.dashscope_base_url.rstrip('/')}/services/aigc/multimodal-generation/generation"
+
+
+def _headers() -> dict[str, str]:
+    return {
+        "Authorization": f"Bearer {settings.dashscope_api_key}",
+        "Content-Type": "application/json",
+    }
+
+
+def _error_detail(response: httpx.Response) -> str:
+    try:
+        body = response.json()
+    except ValueError:
+        return response.text[:200] or f"HTTP {response.status_code}"
+    if isinstance(body, dict):
+        return str(body.get("message") or body.get("code") or body)[:200]
+    return str(body)[:200]
+
+
 class SpeechService:
     def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._tts = None
         self._cache_dir = settings.data_dir / "tts_cache"
-
-    def _tts_model(self):
-        if self._tts is None:
-            from mlx_audio.tts.utils import load_model
-
-            self._tts = load_model(settings.tts_model)
-        return self._tts
 
     def _cache_path(self, voice: str, text: str) -> Path:
         digest = hashlib.sha256(f"{voice}:{text}".encode()).hexdigest()
         return self._cache_dir / f"{digest}.wav"
 
+    def _remote_tts(self, text: str, speaker: str) -> bytes:
+        if not settings.dashscope_api_key:
+            raise SpeechUnavailableError("未配置 DASHSCOPE_API_KEY")
+        try:
+            response = httpx.post(
+                _generation_url(),
+                headers=_headers(),
+                json={
+                    "model": settings.tts_model,
+                    "input": {"text": text, "voice": speaker, "language_type": "Chinese"},
+                },
+                timeout=60.0,
+            )
+        except httpx.HTTPError as exc:
+            raise SpeechUnavailableError("语音合成服务连接失败") from exc
+        if response.status_code != 200:
+            detail = _error_detail(response)
+            logger.warning("百炼 TTS 失败 %s: %s", response.status_code, detail)
+            raise SpeechUnavailableError(f"语音合成失败：{detail}")
+        try:
+            url = response.json()["output"]["audio"]["url"]
+        except (ValueError, KeyError, TypeError) as exc:
+            logger.warning("百炼 TTS 响应缺少音频地址: %s", response.text[:300])
+            raise SpeechUnavailableError("语音合成返回异常") from exc
+        if not url:
+            logger.warning("百炼 TTS 响应缺少音频地址: %s", response.text[:300])
+            raise SpeechUnavailableError("语音合成返回异常")
+        try:
+            audio = httpx.get(url, timeout=60.0)
+        except httpx.HTTPError as exc:
+            raise SpeechUnavailableError("语音合成音频下载失败") from exc
+        if audio.status_code != 200 or audio.content[:4] != b"RIFF":
+            logger.warning(
+                "百炼 TTS 音频异常 %s: %s", audio.status_code, audio.content[:100]
+            )
+            raise SpeechUnavailableError("语音合成音频异常")
+        return audio.content
+
     def tts(self, text: str, voice: str) -> bytes:
-        if voice not in {item["id"] for item in VOICES}:
+        if voice not in SPEAKERS:
             raise ValueError("未知音色")
         path = self._cache_path(voice, text)
         if path.exists():
             return path.read_bytes()
-        with self._lock:
-            if path.exists():
-                return path.read_bytes()
-            model = self._tts_model()
-            chunks = list(
-                model.generate_custom_voice(
-                    text=text,
-                    speaker=voice,
-                    language="Chinese",
-                    # 采样温度过高时偶发整句念错，0.5 实测坏样本率明显下降。
-                    temperature=0.5,
-                )
-            )
-            audio = np.concatenate(
-                [np.asarray(chunk.audio) for chunk in chunks]
-            ).astype(np.float32)
-            sample_rate = chunks[0].sample_rate
-        pcm = (np.clip(audio, -1.0, 1.0) * 32767).astype(np.int16)
+        audio = self._remote_tts(text, SPEAKERS[voice])
         self._cache_dir.mkdir(parents=True, exist_ok=True)
         handle = tempfile.NamedTemporaryFile(
             dir=self._cache_dir, suffix=".wav", delete=False
         )
         try:
-            with wave.open(handle.name, "wb") as wav:
-                wav.setnchannels(1)
-                wav.setsampwidth(2)
-                wav.setframerate(sample_rate)
-                wav.writeframes(pcm.tobytes())
+            handle.write(audio)
+            handle.close()
             os.replace(handle.name, path)
         finally:
             if os.path.exists(handle.name):
@@ -252,6 +278,56 @@ class SpeechService:
         )
         for stale in files[:-300]:
             stale.unlink(missing_ok=True)
+
+    def _remote_asr(self, wav_bytes: bytes, context: str) -> str:
+        if not settings.dashscope_api_key:
+            raise SpeechUnavailableError("未配置 DASHSCOPE_API_KEY")
+        payload = {
+            "model": settings.asr_model,
+            "input": {
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": [{"type": "input_text", "text": context}],
+                    },
+                    {
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "input_audio",
+                                "input_audio": {
+                                    "data": "data:audio/wav;base64,"
+                                    + base64.b64encode(wav_bytes).decode()
+                                },
+                            }
+                        ],
+                    },
+                ]
+            },
+            "parameters": {
+                "format": "wav",
+                "sample_rate": "16000",
+                "language_hints": ["zh"],
+            },
+        }
+        try:
+            response = httpx.post(
+                _generation_url(),
+                headers={**_headers(), "X-DashScope-SSE": "disable"},
+                json=payload,
+                timeout=120.0,
+            )
+        except httpx.HTTPError as exc:
+            raise SpeechUnavailableError("语音识别服务连接失败") from exc
+        if response.status_code != 200:
+            detail = _error_detail(response)
+            logger.warning("百炼 ASR 失败 %s: %s", response.status_code, detail)
+            raise SpeechUnavailableError(f"语音识别失败：{detail}")
+        try:
+            output = response.json().get("output") or {}
+        except ValueError as exc:
+            raise SpeechUnavailableError("语音识别返回异常") from exc
+        return str(output.get("text") or "").strip()
 
     def transcribe(self, data: bytes, hint: str = "") -> str:
         with tempfile.NamedTemporaryFile(suffix=".audio") as source:
@@ -272,34 +348,21 @@ class SpeechService:
         trimmed = _trim_speech(audio)
         if trimmed is None:
             return ""
-        prompt = ASR_PROMPT if not hint else f"{ASR_PROMPT}{hint[:200]}"
-        with self._lock:
-            import mlx_whisper
-
-            result = mlx_whisper.transcribe(
-                trimmed,
-                path_or_hf_repo=settings.asr_model,
-                language="zh",
-                initial_prompt=prompt,
-                condition_on_previous_text=False,
-            )
-        text = normalize_terms(result["text"].strip())
+        buffer = io.BytesIO()
+        with wave.open(buffer, "wb") as wav:
+            wav.setnchannels(1)
+            wav.setsampwidth(2)
+            wav.setframerate(16000)
+            pcm = (np.clip(trimmed, -1.0, 1.0) * 32767).astype(np.int16)
+            wav.writeframes(pcm.tobytes())
+        # 上下文词表总长上限 400 字符，音频消息必须排在最后。
+        context = (ASR_PROMPT + hint[:200])[:400]
+        text = normalize_terms(self._remote_asr(buffer.getvalue(), context))
         if not text:
             return ""
-        if (
-            looks_like_garbage(text)
-            or looks_like_hallucination(text)
-            or _low_confidence(result.get("segments") or [])
-        ):
+        if looks_like_garbage(text) or looks_like_hallucination(text):
             return ""
         return text
 
 
 service = SpeechService()
-
-
-def warm_up() -> None:
-    """启动预热：加载两个模型并合成一句，避免第一次对话等十几秒。"""
-    started = time.time()
-    service.tts("你好，我是你的学习助教。", VOICES[0]["id"])
-    print(f"语音模型预热完成，用时 {time.time() - started:.1f}s")

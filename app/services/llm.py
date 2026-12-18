@@ -3,19 +3,20 @@ import re
 import time
 from collections.abc import Iterator
 
-from openai import APIConnectionError, APITimeoutError, OpenAI
+from openai import APIConnectionError, APIStatusError, APITimeoutError, OpenAI
 
 from app.config import settings
 
-# 本地模型可能卡住或重启，一次请求 60 秒没吐新 token 就判定超时，重试两次。
+# 上游抖动或卡住：一次请求 60 秒没吐新 token 就判定超时，重试两次。
 # SDK 的 timeout 只认数字/元组/它自己 vendored 的 httpx2.Timeout，这里用 (connect, read, write, pool)。
 STREAM_READ_TIMEOUT_SECONDS = 60
 TIMEOUT_RETRIES = 2
 RETRY_DELAY_SECONDS = 1.0
+RETRY_STATUS_CODES = {429, 500, 502, 503, 504}
 
 _client = OpenAI(
     base_url=settings.llm_base_url,
-    api_key=settings.llm_api_key,
+    api_key=settings.llm_api_key or "unset",
     timeout=(5.0, STREAM_READ_TIMEOUT_SECONDS, 10.0, 5.0),
     max_retries=0,
 )
@@ -27,10 +28,22 @@ class ModelFormatError(RuntimeError):
 
 
 class ModelUnavailableError(RuntimeError):
-    """模型服务超时或连不上，重试后仍失败。"""
+    """模型服务超时、连不上或返回错误，重试后仍失败。"""
+
+
+def _status_message(exc: APIStatusError) -> str:
+    if exc.status_code == 401:
+        return "云端模型密钥无效，请检查 LLM_API_KEY"
+    if exc.status_code == 402:
+        return "云端模型账户余额不足"
+    if exc.status_code == 429:
+        return "云端模型请求过于频繁，请稍后再试"
+    return f"云端模型返回错误（{exc.status_code}）"
 
 
 def _stream(messages: list[dict], max_tokens: int, temperature: float = 0.0) -> Iterator[dict]:
+    if not settings.llm_api_key:
+        raise ModelUnavailableError("未配置 LLM_API_KEY")
     started = time.time()
     usage = {"model": settings.llm_model, "in_tokens": 0, "out_tokens": 0, "elapsed_ms": 0}
     for attempt in range(TIMEOUT_RETRIES + 1):
@@ -43,6 +56,8 @@ def _stream(messages: list[dict], max_tokens: int, temperature: float = 0.0) -> 
                 temperature=temperature,
                 stream=True,
                 stream_options={"include_usage": True},
+                # DeepSeek 默认开启思考模式，会先产出 reasoning_content 且忽略 temperature，这里强制关闭。
+                extra_body={"thinking": {"type": "disabled"}},
             ):
                 if chunk.usage is not None:
                     usage["in_tokens"] = chunk.usage.prompt_tokens
@@ -58,6 +73,11 @@ def _stream(messages: list[dict], max_tokens: int, temperature: float = 0.0) -> 
                 raise ModelUnavailableError("模型服务没有响应") from exc
             time.sleep(RETRY_DELAY_SECONDS)
             continue
+        except APIStatusError as exc:
+            if exc.status_code in RETRY_STATUS_CODES and not emitted and attempt < TIMEOUT_RETRIES:
+                time.sleep(RETRY_DELAY_SECONDS)
+                continue
+            raise ModelUnavailableError(_status_message(exc)) from exc
         break
     usage["elapsed_ms"] = int((time.time() - started) * 1000)
     yield {"usage": usage}

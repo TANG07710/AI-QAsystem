@@ -1,6 +1,6 @@
 """语音链路验证：音色列表 → 合成 → 识别回转 → 术语归一化。
 
-不需要 8080 模型服务；首次运行会加载 TTS（约 1GB）与 Whisper（约 1.6GB）模型。
+调用云端百炼语音，需要 .env 里已配置 DASHSCOPE_API_KEY；不走 8080 模型服务。
 用法：./.venv/bin/python scripts/smoke_speech.py
 """
 

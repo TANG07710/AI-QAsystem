@@ -21,12 +21,14 @@ class Settings(BaseSettings):
     retrieve_top_k: int = 6
     prompt_chunk_budget: int = 800
 
-    llm_base_url: str = "http://127.0.0.1:8080/v1"
-    llm_api_key: str = "local"
-    llm_model: str = "mlx-community/Qwen3-8B-4bit"
+    llm_base_url: str = "https://api.deepseek.com"
+    llm_api_key: str = ""
+    llm_model: str = "deepseek-flash"
 
-    tts_model: str = "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-4bit"
-    asr_model: str = "mlx-community/whisper-large-v3-turbo"
+    dashscope_api_key: str = ""
+    dashscope_base_url: str = "https://dashscope.aliyuncs.com/api/v1"
+    tts_model: str = "qwen3-tts-flash"
+    asr_model: str = "fun-asr-flash-2026-06-15"
     voice_max_chars: int = 300
 
     github_client_id: str = ""

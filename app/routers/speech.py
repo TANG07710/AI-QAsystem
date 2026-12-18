@@ -5,7 +5,7 @@ from pydantic import BaseModel
 from app.config import settings
 from app.deps import get_current_user
 from app.models import User
-from app.services.speech import VOICES, clean_for_speech, service
+from app.services.speech import VOICES, SpeechUnavailableError, clean_for_speech, service
 
 router = APIRouter(prefix="/api/speech", tags=["speech"])
 
@@ -33,6 +33,8 @@ def synthesize(payload: TTSIn, user: User = Depends(get_current_user)) -> Respon
         audio = service.tts(text, payload.voice)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SpeechUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     return Response(
         content=audio,
         media_type="audio/wav",
@@ -55,4 +57,6 @@ async def transcribe(
         text = await anyio.to_thread.run_sync(lambda: service.transcribe(data, hint=hint))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SpeechUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     return {"text": text}
