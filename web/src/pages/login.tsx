@@ -1,20 +1,26 @@
 import { LogIn } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { CatMark } from "../components/layout";
+import { WelcomeScreen } from "../components/welcome-screen";
 import { currentUser } from "../lib/api";
 
 export function LoginPage() {
   const navigate = useNavigate();
+  const [guest, setGuest] = useState(false);
 
   useEffect(() => {
-    void currentUser().then((user) => {
-      if (user) navigate("/", { replace: true });
-    });
+    void currentUser()
+      .then((user) => {
+        if (user) navigate("/", { replace: true });
+        else setGuest(true);
+      })
+      .catch(() => setGuest(true));
   }, [navigate]);
 
   return (
     <div className="flex min-h-screen items-center justify-center px-4">
+      {guest ? <WelcomeScreen /> : null}
       <div className="w-full max-w-sm rounded-3xl border border-white/80 bg-white/85 p-8 text-center shadow-[0_30px_60px_-40px_rgba(64,84,150,0.7)] backdrop-blur-xl">
         <span className="mx-auto flex h-14 w-14 items-center justify-center">
           <CatMark className="h-14 w-14" />
