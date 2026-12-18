@@ -104,8 +104,8 @@ def create_conversation(
         user_id=user.id,
         tech_stack_id=stack.id,
         title=payload.title,
-        # 对话式复习直接开聊；会话式通话沿用「确认范围 → 出题」流程。
-        status="scoping" if payload.style == "call" else "practicing",
+        # 文字对话和会话式通话都直接进入对话式复习。
+        status="practicing",
     )
     session.add(conversation)
     session.commit()
@@ -341,6 +341,9 @@ def chat_message(
 ) -> StreamingResponse:
     conversation = _owned_conversation(session, user, conversation_id)
     ensure_message_quota(session, user.id)
+    # 兼容旧的「确认范围」通话：从这类对话发消息时直接切回正常对话式复习。
+    if conversation.status == "scoping":
+        conversation.status = "practicing"
     # 先取历史再落库本轮消息，否则本轮内容会同时出现在历史和任务指令里。
     messages = qa.chat_messages(session, conversation, payload.content, user.id, _retriever())
     session.add(

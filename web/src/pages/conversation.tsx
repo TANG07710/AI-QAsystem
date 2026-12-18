@@ -1,24 +1,18 @@
-import { ArrowLeft, ArrowUp, Lightbulb, Loader2, Mic, PanelLeftClose, RefreshCw, SkipForward, Sparkles, Square, TrendingDown, TrendingUp } from "lucide-react";
-import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowLeft, ArrowUp, Loader2, Mic, PanelLeftClose, Sparkles, Square } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { EvaluationCard } from "../components/evaluation-card";
 import { CallStage } from "../components/call-stage";
 import { ChatText } from "../components/chat-text";
 import { UserAvatar } from "../components/user-avatar";
 import { VoiceBars } from "../components/voice-bars";
-import { Badge, Button } from "../components/ui";
 import { cn } from "../lib/cn";
 import {
   api,
   currentUser,
-  extractPartialField,
   streamEvents,
-  type Answer,
   type ConversationDetail,
   type CurrentUser,
-  type Evaluation,
   type Message,
-  type QuestionDetail,
 } from "../lib/api";
 import {
   SentenceStreamer,
@@ -31,25 +25,7 @@ import {
 } from "../lib/speech";
 import { LiveListener } from "../lib/live-mic";
 
-const VERDICT_TONES: Record<string, "success" | "warning" | "danger"> = {
-  基本正确: "success",
-  部分正确: "warning",
-  有误: "danger",
-};
-
-const LEVELS = ["基础", "中等", "进阶"];
-
 const NOT_COVERED = "【资料未覆盖】";
-
-const SCOPE_CONFIRM_TEXT =
-  /^(确认|确定|对的?|是的?|没错|没问题|可以|好的?|行|嗯|ok|okay|yes|就这样|开始(出题|吧)?|出题|确认范围)[呀啊吧啦。.!！～~]*$/i;
-
-function isScopeConfirm(text: string) {
-  return SCOPE_CONFIRM_TEXT.test(text.replace(/\s+/g, ""));
-}
-
-const CHIP_CLASS =
-  "inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50";
 
 function TypingDots() {
   return (
@@ -87,11 +63,6 @@ function UserBubble({ children, user }: { children: ReactNode; user: CurrentUser
   );
 }
 
-function shift(difficulty: string, delta: number): string {
-  const index = LEVELS.indexOf(difficulty);
-  return LEVELS[Math.min(LEVELS.length - 1, Math.max(0, (index < 0 ? 1 : index) + delta))];
-}
-
 export function ConversationPage() {
   const { conversationId } = useParams();
   const id = Number(conversationId);
@@ -99,12 +70,10 @@ export function ConversationPage() {
   const navigate = useNavigate();
 
   const [detail, setDetail] = useState<ConversationDetail | null>(null);
-  const [mode, setMode] = useState<"考察" | "答疑">("考察");
   const [input, setInput] = useState("");
   const [pendingUser, setPendingUser] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [streamText, setStreamText] = useState("");
-  const [evaluation, setEvaluation] = useState<Evaluation | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [user, setUser] = useState<CurrentUser | null>(null);
 
@@ -219,11 +188,6 @@ export function ConversationPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, [callMode]);
 
-  const speak = useCallback((text: string | null | undefined) => {
-    if (!text || !callModeRef.current) return;
-    void playerRef.current?.speak(text, voiceRef.current);
-  }, []);
-
   const onDelta = useCallback((delta: string) => {
     streamRef.current += delta;
     setStreamText((text) => text + delta);
@@ -310,32 +274,6 @@ export function ConversationPage() {
     }
   }
 
-  async function ask(difficulty?: string) {
-    return streamEvents(
-      `/api/conversations/${id}/questions`,
-      difficulty ? { difficulty } : {},
-      onDelta,
-      abortRef.current?.signal,
-    );
-  }
-
-  function speakQuestion(final: Record<string, unknown>) {
-    const question = final.question as { stem?: string } | undefined;
-    speak(question?.stem);
-  }
-
-  const current: QuestionDetail | null = detail?.questions.at(-1) ?? null;
-  const currentAnswer: Answer | null = current?.answers.at(-1) ?? null;
-  const unlockMessages: Message[] =
-    detail?.messages.filter((message) => message.kind === "unlock" && message.question_id === current?.id) ??
-    [];
-  const scoping = detail?.conversation.status === "scoping";
-  const scopeReady = Boolean(detail?.conversation.scope_chapter_ids?.length);
-
-  const streamingStem = extractPartialField(streamText, "stem");
-  const streamingComment = extractPartialField(streamText, "comment");
-  const streamingUnlock = extractPartialField(streamText, "content");
-
   const stackHint = detail?.conversation.title ?? "";
   stackHintRef.current = stackHint;
 
@@ -345,103 +283,39 @@ export function ConversationPage() {
     playerRef.current?.stop();
   }
 
-  async function messageAction(content: string): Promise<string> {
+  async function chatAction(content: string, withSpeech: boolean) {
     setPendingUser(content);
+    if (!withSpeech) {
+      await streamEvents(
+        `/api/conversations/${id}/chat`,
+        { content },
+        onDelta,
+        abortRef.current?.signal,
+      );
+      return;
+    }
     startSpeech();
-    let captured = "";
-    let prefixed = false;
     const streamer = new SentenceStreamer((sentence) => {
       if (!speechEnabledRef.current || !callModeRef.current) return;
-      const uncovered = !prefixed && captured.startsWith(NOT_COVERED);
-      prefixed = true;
-      playerRef.current?.enqueue(
-        `${uncovered ? "资料里没有涉及这个问题。" : ""}${sentence}`,
-        voiceRef.current,
-      );
+      const spoken = sentence.replace(/【小测】/g, "小测题，").replace(/\*\*/g, "");
+      if (spoken.trim()) playerRef.current?.enqueue(spoken, voiceRef.current);
     });
-    await streamEvents(`/api/conversations/${id}/messages`, { content }, (delta) => {
-      captured += delta;
-      onDelta(delta);
-      streamer.push(delta);
-    }, abortRef.current?.signal);
-    streamer.flush();
-    return captured;
-  }
-
-  async function chatAction(content: string) {
-    setPendingUser(content);
     await streamEvents(
       `/api/conversations/${id}/chat`,
       { content },
-      onDelta,
+      (delta) => {
+        onDelta(delta);
+        streamer.push(delta);
+      },
       abortRef.current?.signal,
     );
-  }
-
-  async function confirmScope() {
-    const final = await streamEvents(
-      `/api/conversations/${id}/scope/confirm`,
-      undefined,
-      onDelta,
-      abortRef.current?.signal,
-    );
-    speakQuestion(final);
-  }
-
-  async function voiceMessage(content: string) {
-    if (scoping && scopeReady && isScopeConfirm(content)) {
-      await run("question", async () => {
-        await confirmScope();
-      });
-      return;
-    }
-    await run("message", async () => {
-      await messageAction(content);
-    });
-  }
-
-  async function answerAction(question: QuestionDetail, content: string) {
-    setPendingUser(content);
-    startSpeech();
-    let parsed = "";
-    let verdict = "";
-    let heard = 0;
-    let verdictEmitted = false;
-    const streamer = new SentenceStreamer((sentence) => {
-      if (!speechEnabledRef.current || !callModeRef.current) return;
-      const head = !verdictEmitted && verdict ? `你的回答${verdict}。` : "";
-      if (head) verdictEmitted = true;
-      playerRef.current?.enqueue(head + sentence, voiceRef.current);
-    });
-    const final = await streamEvents(`/api/questions/${question.id}/answers`, { content }, (delta) => {
-      parsed += delta;
-      onDelta(delta);
-      verdict = extractPartialField(parsed, "verdict") ?? verdict;
-      const comment = extractPartialField(parsed, "comment");
-      if (comment && comment.length > heard) {
-        streamer.push(comment.slice(heard));
-        heard = comment.length;
-      }
-    }, abortRef.current?.signal);
     streamer.flush();
-    const answer = final.answer as { verdict?: string; comment?: string } | undefined;
-    if (answer?.verdict && !verdictEmitted && callModeRef.current) {
-      playerRef.current?.enqueue(`你的回答${answer.verdict}。`, voiceRef.current);
-    }
-  }
-
-  async function voiceAnswer(question: QuestionDetail, content: string) {
-    await run("answer", async () => {
-      await answerAction(question, content);
-    });
   }
 
   async function voiceSend(text: string) {
-    if (scoping || mode === "答疑" || !current || currentAnswer?.verdict || current.skipped) {
-      await voiceMessage(text);
-      return;
-    }
-    await voiceAnswer(current, text);
+    await run("message", async () => {
+      await chatAction(text, true);
+    });
   }
   voiceSendRef.current = voiceSend;
 
@@ -713,17 +587,13 @@ export function ConversationPage() {
 
   const statusHint = !detail
     ? "正在加载页面…"
-    : scoping
-      ? "直接说出你这次学了什么"
-      : mode === "答疑"
-        ? "直接说出你的问题"
-        : current && !currentAnswer?.verdict && !current.skipped
-          ? "直接说出你的理解"
-          : "这题已完成，可以换一题或问问题";
+    : busy
+      ? "鸭鸭老师正在思考…"
+      : "直接说出你的问题，或聊聊你学到的内容";
   const lastAssistant =
     detail?.messages.filter((message) => message.role === "assistant" && message.kind === "text").at(-1)
       ?.content ?? "";
-  const cleanCaption = (busy === "message" || busy === "answer" || busy === "unlock" ? streamText : lastAssistant)
+  const cleanCaption = (busy === "message" ? streamText : lastAssistant)
     .replace(NOT_COVERED, "")
     .replace(/```[\s\S]*?```/g, "代码见屏幕。")
     .replace(/\s+/g, " ")
@@ -731,127 +601,13 @@ export function ConversationPage() {
   const caption =
     cleanCaption.length > 120 ? `…${cleanCaption.slice(-119)}` : cleanCaption;
 
-  const modeSwitch = !scoping ? (
-    <div className="flex rounded-lg border border-slate-200 bg-white p-0.5">
-      {(["考察", "答疑"] as const).map((item) => (
-        <button
-          key={item}
-          type="button"
-          aria-pressed={mode === item}
-          className={cn(
-            "rounded-md px-3 py-1 text-sm font-medium transition",
-            mode === item ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100",
-          )}
-          onClick={() => setMode(item)}
-        >
-          {item}
-        </button>
-      ))}
-    </div>
-  ) : null;
-
-  const evaluateButton = (
-    <Button
-      variant="secondary"
-      size="sm"
-      disabled={!detail || busy !== null}
-      onClick={() =>
-        void run("evaluate", async () => {
-          const result = await api.createEvaluation(detail!.conversation.tech_stack_id);
-          setEvaluation(result);
-          speak(`${result.label}。${result.advice.review ?? ""}`);
-        })
-      }
-    >
-      <Sparkles className="h-4 w-4" />
-      评估一下
-    </Button>
-  );
-
   function submitInput() {
     const content = input.trim();
     if (!content || busy !== null || !detail) return;
-    if (!callMode) {
-      void run("message", async () => {
-        await sendWithRestore(setInput, content, () => chatAction(content));
-      });
-      return;
-    }
-    if (scoping) {
-      if (scopeReady && isScopeConfirm(content)) {
-        void run("question", async () => {
-          await sendWithRestore(setInput, content, () => confirmScope());
-        });
-        return;
-      }
-      void run("message", async () => {
-        await sendWithRestore(setInput, content, () => messageAction(content));
-      });
-      return;
-    }
-    if (mode === "答疑" || !current || currentAnswer?.verdict || current.skipped) {
-      void run("message", async () => {
-        await sendWithRestore(setInput, content, () => messageAction(content));
-      });
-      return;
-    }
-    void run("answer", async () => {
-      await sendWithRestore(setInput, content, () => answerAction(current, content));
+    void run("message", async () => {
+      await sendWithRestore(setInput, content, () => chatAction(content, callMode));
     });
   }
-
-  function askNext(difficulty?: string) {
-    void run("question", async () => {
-      if (current && !currentAnswer?.verdict) await api.skipQuestion(current.id);
-      speakQuestion(await ask(difficulty));
-    });
-  }
-
-  function startUnlock() {
-    if (!current) return;
-    void run("unlock", async () => {
-      startSpeech();
-      let parsed = "";
-      let heard = 0;
-      const streamer = new SentenceStreamer((sentence) => {
-        if (!speechEnabledRef.current || !callModeRef.current) return;
-        playerRef.current?.enqueue(sentence, voiceRef.current);
-      });
-      await streamEvents(
-        `/api/questions/${current.id}/unlock`,
-        undefined,
-        (delta) => {
-          parsed += delta;
-          onDelta(delta);
-          const content = extractPartialField(parsed, "content");
-          if (content && content.length > heard) {
-            streamer.push(content.slice(heard));
-            heard = content.length;
-          }
-        },
-        abortRef.current?.signal,
-      );
-      streamer.flush();
-    });
-  }
-
-  type TimelineEntry =
-    | { type: "message"; at: string; message: Message }
-    | { type: "question"; at: string; question: QuestionDetail; index: number };
-
-  const timeline: TimelineEntry[] = detail
-    ? [
-        ...detail.messages
-          .filter((message) => message.kind === "text")
-          .map((message) => ({ type: "message" as const, at: message.created_at, message })),
-        ...detail.questions.map((question, index) => ({
-          type: "question" as const,
-          at: question.created_at,
-          question,
-          index,
-        })),
-      ].sort((left, right) => left.at.localeCompare(right.at))
-    : [];
 
   function renderTextMessage(message: Message) {
     if (message.role === "user") {
@@ -861,184 +617,33 @@ export function ConversationPage() {
         </UserBubble>
       );
     }
-    const uncovered = message.content.startsWith(NOT_COVERED);
-    const body = uncovered ? message.content.slice(NOT_COVERED.length).trimStart() : message.content;
+    const body = message.content.startsWith(NOT_COVERED)
+      ? message.content.slice(NOT_COVERED.length).trimStart()
+      : message.content;
     return (
       <AssistantBlock key={`m-${message.id}`}>
-        {uncovered ? <p className="text-xs font-medium text-amber-600">此回答未基于你的资料</p> : null}
         <ChatText text={body} />
       </AssistantBlock>
-    );
-  }
-
-  function renderQuestion(question: QuestionDetail, index: number) {
-    const answer = question.answers.at(-1) ?? null;
-    const unlocks =
-      detail?.messages.filter(
-        (message) => message.kind === "unlock" && message.question_id === question.id,
-      ) ?? [];
-    const isCurrent = question.id === current?.id;
-    return (
-      <Fragment key={`q-${question.id}`}>
-        <AssistantBlock>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-            <span className="font-medium text-slate-600">第 {index + 1} 题</span>
-            <Badge tone="info">{question.difficulty}</Badge>
-            {question.chapter_title ? <span>章节：{question.chapter_title}</span> : null}
-            {question.skipped ? <Badge tone="warning">已跳过，不计分</Badge> : null}
-          </div>
-          <ChatText text={question.stem} className="text-[15px] text-slate-900" />
-          <p className="text-xs leading-5 text-slate-500">考察点：{question.points.join("；")}</p>
-          {unlocks.map((message, unlockIndex) => (
-            <div
-              key={message.id}
-              className="rounded-2xl border border-amber-100 bg-amber-50/70 px-4 py-3"
-            >
-              <p className="text-xs font-medium text-amber-700">
-                第 {unlockIndex + 1} 级 {["提示", "思路", "完整答案"][unlockIndex]}
-              </p>
-              <ChatText text={message.content} className="mt-1 text-sm leading-6 text-amber-900" />
-            </div>
-          ))}
-          {isCurrent && busy === "unlock" ? (
-            <div className="rounded-2xl border border-amber-100 bg-amber-50/70 px-4 py-3">
-              <p className="text-xs font-medium text-amber-700">
-                第 {unlocks.length + 1} 级 {["提示", "思路", "完整答案"][unlocks.length]}
-              </p>
-              {streamingUnlock ? (
-                <ChatText text={streamingUnlock} className="mt-1 text-sm leading-6 text-amber-900" />
-              ) : (
-                <TypingDots />
-              )}
-            </div>
-          ) : null}
-        </AssistantBlock>
-        {answer ? (
-          <>
-            <UserBubble user={user}>{answer.content}</UserBubble>
-            <AssistantBlock>
-              {answer.verdict ? (
-                <div className="flex items-center gap-2">
-                  <Badge tone={VERDICT_TONES[answer.verdict] ?? "neutral"}>{answer.verdict}</Badge>
-                </div>
-              ) : null}
-              {answer.comment ? <ChatText text={answer.comment} /> : null}
-              {answer.reference_answer ? (
-                <div className="rounded-2xl border border-slate-200 bg-white/80 px-4 py-3">
-                  <p className="text-xs font-medium text-slate-500">参考答案</p>
-                  <ChatText text={answer.reference_answer} className="mt-1" />
-                </div>
-              ) : null}
-              {answer.citation_sources.length > 0 ? (
-                <details className="text-xs text-slate-500">
-                  <summary className="cursor-pointer select-none hover:text-slate-700">
-                    引用 {answer.citation_sources.length} 处原文
-                  </summary>
-                  <div className="mt-2 space-y-2">
-                    {answer.citation_sources.map((source) => (
-                      <div key={source.label} className="rounded-xl bg-white p-2.5 ring-1 ring-slate-200">
-                        <p className="text-slate-500">
-                          {source.material_title}
-                          {source.page ? ` · 第 ${source.page} 页` : ""}
-                          {source.heading_path ? ` · ${source.heading_path}` : ""}
-                        </p>
-                        <p className="mt-1 whitespace-pre-wrap text-slate-700">{source.text}</p>
-                      </div>
-                    ))}
-                  </div>
-                </details>
-              ) : null}
-            </AssistantBlock>
-          </>
-        ) : null}
-      </Fragment>
     );
   }
 
   const streamingFile = (text: string) =>
     text.startsWith(NOT_COVERED) ? text.slice(NOT_COVERED.length).trimStart() : text;
 
-  const chatLog = (
-    <>
-      {!detail && !error ? (
-        <AssistantBlock>
-          <TypingDots />
-        </AssistantBlock>
-      ) : null}
-      {scoping ? (
-        <AssistantBlock>
-          <p>说说你这次学了什么，我会从资料里找到对应章节。</p>
-        </AssistantBlock>
-      ) : null}
-      {timeline.map((entry) =>
-        entry.type === "message"
-          ? renderTextMessage(entry.message)
-          : mode === "考察"
-            ? renderQuestion(entry.question, entry.index)
-            : null,
-      )}
-      {pendingUser ? <UserBubble user={user}>{pendingUser}</UserBubble> : null}
-      {busy === "question" ? (
-        <AssistantBlock>
-          <p className="text-xs text-slate-400">正在出题…</p>
-          {streamingStem ? <ChatText text={streamingStem} className="text-slate-900" /> : <TypingDots />}
-        </AssistantBlock>
-      ) : null}
-      {busy === "answer" ? (
-        <AssistantBlock>
-          <p className="text-xs text-slate-400">正在评阅…</p>
-          {streamingComment ? <ChatText text={streamingComment} /> : <TypingDots />}
-        </AssistantBlock>
-      ) : null}
-      {busy === "message" ? (
-        <AssistantBlock>
-          {streamText.startsWith(NOT_COVERED) ? (
-            <p className="text-xs font-medium text-amber-600">此回答未基于你的资料</p>
-          ) : null}
-          {streamText ? <ChatText text={streamingFile(streamText)} /> : <TypingDots />}
-        </AssistantBlock>
-      ) : null}
-      {busy === "evaluate" ? (
-        <AssistantBlock>
-          <p className="text-xs text-slate-400">正在生成评估…</p>
-          <TypingDots />
-        </AssistantBlock>
-      ) : null}
-      {evaluation ? <EvaluationCard evaluation={evaluation} /> : null}
-      <div ref={endRef} />
-    </>
-  );
-
-  const composerPlaceholder = !callMode
-    ? "和鸭鸭老师聊聊你学到的内容…"
-    : scoping
-      ? "说说你这次学了什么，例如：今天学了 Go 的函数和 defer"
-      : mode === "答疑"
-        ? "有什么不懂的直接问…"
-        : current && !currentAnswer?.verdict && !current.skipped
-          ? "输入你的理解…"
-          : current
-            ? "针对这道题继续追问…"
-            : "输入你的问题…";
+  const composerPlaceholder = callMode
+    ? "直接说出或输入你的问题…"
+    : "和鸭鸭老师聊聊你学到的内容…";
 
   const busyHint =
-    busy === "question"
-      ? "正在出题…"
-      : busy === "answer"
-        ? "正在评阅…"
-        : busy === "message"
-          ? "鸭鸭老师正在回复…"
-          : busy === "unlock"
-            ? "正在生成提示…"
-            : busy === "evaluate"
-              ? "正在生成评估…"
-              : !callMode && dictationState !== "idle"
-                ? dictationState === "starting"
-                  ? "正在打开麦克风…"
-                  : dictationState === "recording"
-                    ? "正在实时转文字，说完点停止结束"
-                    : "正在识别语音…"
-                : "Enter 发送 · Shift+Enter 换行";
+    busy === "message"
+      ? "鸭鸭老师正在回复…"
+      : !callMode && dictationState !== "idle"
+        ? dictationState === "starting"
+          ? "正在打开麦克风…"
+          : dictationState === "recording"
+            ? "正在实时转文字，说完点停止结束"
+            : "正在识别语音…"
+        : "Enter 发送 · Shift+Enter 换行";
 
   const composer = (
     <div className="rounded-[26px] border border-slate-200 bg-white px-4 py-3 shadow-[0_18px_40px_-28px_rgba(64,84,150,0.55)]">
@@ -1105,7 +710,7 @@ export function ConversationPage() {
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-900 text-white transition hover:bg-slate-700 disabled:bg-slate-200 disabled:text-slate-400"
             onClick={submitInput}
           >
-            {busy === "question" || busy === "answer" || busy === "message" ? (
+            {busy === "message" ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
               <ArrowUp className="h-4 w-4" />
@@ -1116,71 +721,9 @@ export function ConversationPage() {
     </div>
   );
 
-  const suggestions =
-    scoping && scopeReady ? (
-      <div className="flex flex-wrap gap-2 pb-2">
-        <button
-          type="button"
-          className={CHIP_CLASS}
-          disabled={busy !== null}
-          onClick={() =>
-            void run("question", async () => {
-              await confirmScope();
-            })
-          }
-        >
-          <Sparkles className="h-3.5 w-3.5" />
-          确认范围，开始出题
-        </button>
-      </div>
-    ) : !scoping && mode === "考察" && current ? (
-      <div className="flex flex-wrap gap-2 pb-2">
-        {unlockMessages.length < 3 ? (
-          <button type="button" className={CHIP_CLASS} disabled={busy !== null} onClick={startUnlock}>
-            <Lightbulb className="h-3.5 w-3.5" />
-            {["提示", "思路", "完整答案"][unlockMessages.length]}
-          </button>
-        ) : null}
-        <button type="button" className={CHIP_CLASS} disabled={busy !== null} onClick={() => askNext()}>
-          <RefreshCw className="h-3.5 w-3.5" />
-          换一题
-        </button>
-        <button
-          type="button"
-          className={CHIP_CLASS}
-          disabled={busy !== null}
-          onClick={() => askNext(shift(current.difficulty, -1))}
-        >
-          <TrendingDown className="h-3.5 w-3.5" />
-          太难
-        </button>
-        <button
-          type="button"
-          className={CHIP_CLASS}
-          disabled={busy !== null}
-          onClick={() => askNext(shift(current.difficulty, 1))}
-        >
-          <TrendingUp className="h-3.5 w-3.5" />
-          太简单
-        </button>
-        {!currentAnswer?.verdict && !current.skipped ? (
-          <button
-            type="button"
-            className={CHIP_CLASS}
-            disabled={busy !== null}
-            onClick={() => void run("skip", () => api.skipQuestion(current.id))}
-          >
-            <SkipForward className="h-3.5 w-3.5" />
-            跳过
-          </button>
-        ) : null}
-      </div>
-    ) : null;
-
   const inputArea = (
     <>
       {error ? <p className="mb-2 text-sm text-rose-600">{error}</p> : null}
-      {suggestions}
       {composer}
     </>
   );
@@ -1196,7 +739,9 @@ export function ConversationPage() {
       {detail && reviewMessages.length === 0 && !pendingUser ? (
         <AssistantBlock>
           <p>
-            我们来聊聊你学过的内容吧。可以直接问我概念、说说你学到了哪儿，我也会时不时出个小测帮你检验。
+            {callMode
+              ? "直接说出你的问题或想法吧。可以问概念、说说你学到了哪儿，鸭鸭老师会像面试一样和你聊，并时不时出个小测帮你检验。"
+              : "我们来聊聊你学过的内容吧。可以直接问我概念、说说你学到了哪儿，我也会时不时出个小测帮你检验。"}
           </p>
         </AssistantBlock>
       ) : null}
@@ -1204,9 +749,6 @@ export function ConversationPage() {
       {pendingUser ? <UserBubble user={user}>{pendingUser}</UserBubble> : null}
       {busy === "message" ? (
         <AssistantBlock>
-          {streamText.startsWith(NOT_COVERED) ? (
-            <p className="text-xs font-medium text-amber-600">此回答未基于你的资料</p>
-          ) : null}
           {streamText ? <ChatText text={streamingFile(streamText)} /> : <TypingDots />}
         </AssistantBlock>
       ) : null}
@@ -1224,7 +766,7 @@ export function ConversationPage() {
                 <p className="truncate text-sm font-semibold text-slate-800">
                   {detail?.conversation.title || "对话"}
                 </p>
-                <p className="text-xs text-slate-400">题目、评阅与聊天记录</p>
+                <p className="text-xs text-slate-400">鸭鸭老师 · 对话式复习</p>
               </div>
               <button
                 type="button"
@@ -1236,11 +778,7 @@ export function ConversationPage() {
                 <PanelLeftClose className="h-4 w-4" />
               </button>
             </div>
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-3 pb-2 pt-1">
-              {modeSwitch}
-              {evaluateButton}
-            </div>
-            <div className="flex-1 space-y-4 overflow-y-auto px-3 pb-2 pt-1">{chatLog}</div>
+            <div className="flex-1 space-y-4 overflow-y-auto px-3 pb-2 pt-2">{reviewLog}</div>
             <div className="shrink-0 px-3 pb-3 pt-1">{inputArea}</div>
           </aside>
         ) : null}
@@ -1292,17 +830,13 @@ export function ConversationPage() {
           {sheetOpen ? (
             <div className="max-h-[42dvh] overflow-y-auto px-3 pb-6 pt-1 sm:px-4">
               <div className="mx-auto flex max-w-3xl flex-col gap-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  {modeSwitch}
-                  {evaluateButton}
-                </div>
-                {chatLog}
+                {reviewLog}
                 {inputArea}
               </div>
             </div>
           ) : (
             <p className="mx-auto max-w-3xl truncate px-4 pb-3 text-xs text-slate-500">
-              {current?.stem ?? statusHint}
+              {statusHint}
             </p>
           )}
           </div>

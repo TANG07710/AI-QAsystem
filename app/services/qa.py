@@ -509,7 +509,7 @@ def qa_messages(
 QUIZ_MARKER = "【小测】"
 QUIZ_REQUEST = re.compile(r"考考我|考我一?下|出(一?道)?题|测测我|测一下|检测一下|小测|来道题|测验")
 # 每隔这么多条用户消息出一次小测，避免每轮都考学习者。
-QUIZ_EVERY_TURNS = 2
+QUIZ_EVERY_TURNS = 3
 
 
 def chat_chapter_ids(session: Session, tech_stack_id: int) -> list[int]:
