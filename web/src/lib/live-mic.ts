@@ -193,6 +193,13 @@ export class LiveListener {
     }
   }
 
+  /** 手动结束时把当前还没说完的一段立即切出来交给识别。 */
+  flush(): void {
+    if (!this.active) return;
+    if (this.state === "speech") this.finish();
+    else this.preroll = [];
+  }
+
   private wav(frames: Float32Array[]): Blob {
     return encodeWav(frames, this.context?.sampleRate ?? 16000);
   }

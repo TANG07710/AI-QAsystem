@@ -30,7 +30,6 @@ import {
   type Voice,
 } from "../lib/speech";
 import { LiveListener } from "../lib/live-mic";
-import { startDictation, type DictationSession } from "../lib/dictation";
 
 const VERDICT_TONES: Record<string, "success" | "warning" | "danger"> = {
   基本正确: "success",
@@ -145,7 +144,14 @@ export function ConversationPage() {
   const callModeRef = useRef(callMode);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
-  const dictationRef = useRef<DictationSession | null>(null);
+  const dictationListenerRef = useRef<LiveListener | null>(null);
+  const dictationActiveRef = useRef(false);
+  const dictationSeqRef = useRef(0);
+  const dictationPartialBusyRef = useRef(false);
+  const dictationPendingPartialRef = useRef<{ blob: Blob; seq: number } | null>(null);
+  const dictationChainRef = useRef<Promise<void>>(Promise.resolve());
+  const dictationGotTextRef = useRef(false);
+  const dictationErrorRef = useRef(false);
   const mountedRef = useRef(true);
   voiceRef.current = voice;
   busyRef.current = busy;
@@ -179,8 +185,9 @@ export function ConversationPage() {
     void listVoices().then(setVoices).catch(() => {});
     return () => {
       mountedRef.current = false;
-      dictationRef.current?.cancel();
-      dictationRef.current = null;
+      dictationActiveRef.current = false;
+      dictationListenerRef.current?.stop();
+      dictationListenerRef.current = null;
       player.stop();
       listener.stop();
       abortRef.current?.abort();
@@ -520,41 +527,86 @@ export function ConversationPage() {
     void startListening();
   }
 
-  async function toggleDictation() {
-    if (dictationState === "recording") {
-      const session = dictationRef.current;
-      dictationRef.current = null;
-      setDictationState("transcribing");
-      try {
-        if (!session) throw new Error("录音已中断，请重试");
-        const blob = await session.stop();
-        if (!mountedRef.current) return;
-        const text = (await transcribe(blob, stackHintRef.current)).trim();
-        if (text) appendDictation(text);
-        else setError("没有听清，请再说一次");
-      } catch (exc) {
-        if (mountedRef.current) {
-          setError(exc instanceof Error ? exc.message : "语音识别失败，请重试");
-        }
-      } finally {
-        if (mountedRef.current) setDictationState("idle");
+  async function runDictationPartial(blob: Blob, seq: number) {
+    dictationPartialBusyRef.current = true;
+    try {
+      const text = (await transcribe(blob, stackHintRef.current)).trim();
+      if (text && dictationActiveRef.current && seq === dictationSeqRef.current) {
+        setLiveText(text);
       }
+    } catch {
+      // 临时识别失败不影响正式结果。
+    } finally {
+      dictationPartialBusyRef.current = false;
+      const pending = dictationPendingPartialRef.current;
+      dictationPendingPartialRef.current = null;
+      if (pending && dictationActiveRef.current) {
+        void runDictationPartial(pending.blob, pending.seq);
+      }
+    }
+  }
+
+  function handleDictationPartial(blob: Blob) {
+    if (!dictationActiveRef.current) return;
+    const seq = dictationSeqRef.current;
+    if (dictationPartialBusyRef.current) {
+      dictationPendingPartialRef.current = { blob, seq };
       return;
     }
+    void runDictationPartial(blob, seq);
+  }
+
+  function handleDictationUtterance(blob: Blob) {
+    const seq = dictationSeqRef.current;
+    dictationChainRef.current = dictationChainRef.current.then(async () => {
+      try {
+        const text = (await transcribe(blob, stackHintRef.current)).trim();
+        if (!text || !mountedRef.current) return;
+        dictationGotTextRef.current = true;
+        appendDictation(text);
+        if (seq === dictationSeqRef.current) setLiveText("");
+      } catch (exc) {
+        if (mountedRef.current && !(exc instanceof DOMException && exc.name === "AbortError")) {
+          dictationErrorRef.current = true;
+          setError(exc instanceof Error ? exc.message : "语音识别失败，请重试");
+        }
+      }
+    });
+  }
+
+  async function startDictationStream() {
     if (dictationState !== "idle") return;
     setDictationState("starting");
+    setError(null);
+    setLiveText("");
+    dictationActiveRef.current = false;
+    dictationSeqRef.current += 1;
+    dictationPendingPartialRef.current = null;
+    dictationGotTextRef.current = false;
+    dictationErrorRef.current = false;
+    dictationChainRef.current = Promise.resolve();
+    const listener = new LiveListener({
+      onSpeechStart: () => {
+        dictationSeqRef.current += 1;
+        dictationPendingPartialRef.current = null;
+        setLiveText("");
+      },
+      onPartial: (blob) => handleDictationPartial(blob),
+      onUtterance: (blob) => handleDictationUtterance(blob),
+    });
     try {
-      const session = await startDictation();
+      await listener.start();
       if (!mountedRef.current) {
-        session.cancel();
+        listener.stop();
         return;
       }
-      dictationRef.current = session;
-      setError(null);
+      dictationListenerRef.current = listener;
+      dictationActiveRef.current = true;
       setDictationState("recording");
     } catch (exc) {
+      listener.stop();
       if (!mountedRef.current) return;
-      dictationRef.current = null;
+      dictationListenerRef.current = null;
       setDictationState("idle");
       const denied = exc instanceof DOMException && exc.name === "NotAllowedError";
       setError(
@@ -565,6 +617,32 @@ export function ConversationPage() {
             : "麦克风不可用，可以继续用文字输入",
       );
     }
+  }
+
+  async function stopDictationStream() {
+    const listener = dictationListenerRef.current;
+    dictationListenerRef.current = null;
+    dictationActiveRef.current = false;
+    dictationPendingPartialRef.current = null;
+    setDictationState("transcribing");
+    listener?.flush();
+    listener?.stop();
+    setLiveText("");
+    await dictationChainRef.current;
+    if (!mountedRef.current) return;
+    if (!dictationGotTextRef.current && !dictationErrorRef.current) {
+      setError("没有听清，请再说一次");
+    }
+    setDictationState("idle");
+  }
+
+  async function toggleDictation() {
+    if (dictationState === "recording") {
+      await stopDictationStream();
+      return;
+    }
+    if (dictationState !== "idle") return;
+    await startDictationStream();
   }
 
   async function enableCamera(): Promise<void> {
@@ -590,6 +668,13 @@ export function ConversationPage() {
 
   /** 只切换界面，麦克风始终由用户点按钮开启；摄像头仅在显式点击「视频对话」时打开。 */
   function startCall({ auto = false }: { auto?: boolean } = {}) {
+    if (dictationState !== "idle") {
+      dictationActiveRef.current = false;
+      dictationListenerRef.current?.stop();
+      dictationListenerRef.current = null;
+      setDictationState("idle");
+      setLiveText("");
+    }
     setCallMode(true);
     setPanelOpen(true);
     setCallSeconds(0);
@@ -951,7 +1036,7 @@ export function ConversationPage() {
                 ? dictationState === "starting"
                   ? "正在打开麦克风…"
                   : dictationState === "recording"
-                    ? "正在录音，说完点停止结束"
+                    ? "正在实时转文字，说完点停止结束"
                     : "正在识别语音…"
                 : "Enter 发送 · Shift+Enter 换行";
 
@@ -972,6 +1057,9 @@ export function ConversationPage() {
         }}
         className="max-h-[180px] w-full resize-none bg-transparent text-[15px] leading-6 text-slate-800 outline-none placeholder:text-slate-400"
       />
+      {!callMode && dictationState === "recording" && liveText ? (
+        <p className="mt-1 line-clamp-2 text-[15px] leading-6 text-slate-400">{liveText}</p>
+      ) : null}
       <div className="mt-1.5 flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2 text-xs text-slate-400">
           {!callMode && dictationState === "recording" ? (
