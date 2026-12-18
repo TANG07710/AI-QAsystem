@@ -188,11 +188,38 @@ def _generation_url() -> str:
     return f"{settings.dashscope_base_url.rstrip('/')}/services/aigc/multimodal-generation/generation"
 
 
+def _http(timeout: float) -> httpx.Client:
+    # 不读 HTTP(S)_PROXY 环境变量：可能指向本机 MITM 代理，其证书不在 certifi 里会握手失败。
+    return httpx.Client(timeout=timeout, trust_env=False)
+
+
 def _headers() -> dict[str, str]:
     return {
         "Authorization": f"Bearer {settings.dashscope_api_key}",
         "Content-Type": "application/json",
     }
+
+
+def _normalize_wav(data: bytes) -> bytes:
+    """百炼返回的 WAV 头长度是流式占位值 0x7fffffff，按实际长度回填。"""
+    if len(data) < 44 or data[:4] != b"RIFF" or data[8:12] != b"WAVE":
+        return data
+    pos = 12
+    while pos + 8 <= len(data):
+        chunk_id = data[pos : pos + 4]
+        size = int.from_bytes(data[pos + 4 : pos + 8], "little")
+        if chunk_id == b"data":
+            actual = len(data) - pos - 8
+            if size == actual:
+                return data
+            fixed = bytearray(data)
+            fixed[4:8] = (len(data) - 8).to_bytes(4, "little")
+            fixed[pos + 4 : pos + 8] = actual.to_bytes(4, "little")
+            return bytes(fixed)
+        if size == 0x7FFFFFFF:
+            return data
+        pos += 8 + size + (size & 1)
+    return data
 
 
 def _error_detail(response: httpx.Response) -> str:
@@ -217,15 +244,15 @@ class SpeechService:
         if not settings.dashscope_api_key:
             raise SpeechUnavailableError("未配置 DASHSCOPE_API_KEY")
         try:
-            response = httpx.post(
-                _generation_url(),
-                headers=_headers(),
-                json={
-                    "model": settings.tts_model,
-                    "input": {"text": text, "voice": speaker, "language_type": "Chinese"},
-                },
-                timeout=60.0,
-            )
+            with _http(60.0) as client:
+                response = client.post(
+                    _generation_url(),
+                    headers=_headers(),
+                    json={
+                        "model": settings.tts_model,
+                        "input": {"text": text, "voice": speaker, "language_type": "Chinese"},
+                    },
+                )
         except httpx.HTTPError as exc:
             raise SpeechUnavailableError("语音合成服务连接失败") from exc
         if response.status_code != 200:
@@ -241,7 +268,8 @@ class SpeechService:
             logger.warning("百炼 TTS 响应缺少音频地址: %s", response.text[:300])
             raise SpeechUnavailableError("语音合成返回异常")
         try:
-            audio = httpx.get(url, timeout=60.0)
+            with _http(60.0) as client:
+                audio = client.get(url)
         except httpx.HTTPError as exc:
             raise SpeechUnavailableError("语音合成音频下载失败") from exc
         if audio.status_code != 200 or audio.content[:4] != b"RIFF":
@@ -257,7 +285,7 @@ class SpeechService:
         path = self._cache_path(voice, text)
         if path.exists():
             return path.read_bytes()
-        audio = self._remote_tts(text, SPEAKERS[voice])
+        audio = _normalize_wav(self._remote_tts(text, SPEAKERS[voice]))
         self._cache_dir.mkdir(parents=True, exist_ok=True)
         handle = tempfile.NamedTemporaryFile(
             dir=self._cache_dir, suffix=".wav", delete=False
@@ -311,12 +339,12 @@ class SpeechService:
             },
         }
         try:
-            response = httpx.post(
-                _generation_url(),
-                headers={**_headers(), "X-DashScope-SSE": "disable"},
-                json=payload,
-                timeout=120.0,
-            )
+            with _http(120.0) as client:
+                response = client.post(
+                    _generation_url(),
+                    headers={**_headers(), "X-DashScope-SSE": "disable"},
+                    json=payload,
+                )
         except httpx.HTTPError as exc:
             raise SpeechUnavailableError("语音识别服务连接失败") from exc
         if response.status_code != 200:

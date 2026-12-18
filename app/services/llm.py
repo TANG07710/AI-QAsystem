@@ -3,6 +3,7 @@ import re
 import time
 from collections.abc import Iterator
 
+import httpx
 from openai import APIConnectionError, APIStatusError, APITimeoutError, OpenAI
 
 from app.config import settings
@@ -14,11 +15,17 @@ TIMEOUT_RETRIES = 2
 RETRY_DELAY_SECONDS = 1.0
 RETRY_STATUS_CODES = {429, 500, 502, 503, 504}
 
+# 不读 HTTP(S)_PROXY 环境变量：可能指向本机 MITM 代理，其证书不在 certifi 里会握手失败。
+_http_client = httpx.Client(
+    trust_env=False,
+    timeout=httpx.Timeout(STREAM_READ_TIMEOUT_SECONDS, connect=5.0, write=10.0, pool=5.0),
+)
 _client = OpenAI(
     base_url=settings.llm_base_url,
     api_key=settings.llm_api_key or "unset",
     timeout=(5.0, STREAM_READ_TIMEOUT_SECONDS, 10.0, 5.0),
     max_retries=0,
+    http_client=_http_client,
 )
 _JSON_BLOCK = re.compile(r"\{.*\}", re.S)
 
