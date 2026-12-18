@@ -27,6 +27,7 @@ from app.services.prompts import (
     QUIZ_HINT_FORCE,
     QUIZ_HINT_GRADE,
     QUIZ_HINT_NONE,
+    QUIZ_HINT_OPTIONAL,
     REVIEW_TASK,
     SCOPE_CONFIRM,
     SUMMARY_TASK,
@@ -508,8 +509,7 @@ def qa_messages(
 
 QUIZ_MARKER = "【小测】"
 QUIZ_REQUEST = re.compile(r"考考我|考我一?下|出(一?道)?题|测测我|测一下|检测一下|小测|来道题|测验")
-# 每隔这么多条用户消息出一次小测，避免每轮都考学习者。
-QUIZ_EVERY_TURNS = 3
+QUIZ_REFUSE = re.compile(r"(不要|别|不用|不想|不需要|取消|免)[^，。？！,.?!]{0,4}(小测|出题|测验)")
 
 
 def chat_chapter_ids(session: Session, tech_stack_id: int) -> list[int]:
@@ -547,6 +547,8 @@ def _chat_retrieve(
 
 
 def chat_quiz_hint(history: list[dict], content: str) -> str:
+    if QUIZ_REFUSE.search(content):
+        return QUIZ_HINT_NONE
     if QUIZ_REQUEST.search(content):
         return QUIZ_HINT_FORCE
     last_assistant = next(
@@ -555,16 +557,7 @@ def chat_quiz_hint(history: list[dict], content: str) -> str:
     # 上一轮刚出过小测，学习者这条消息就是在作答，先评讲，不急着再考。
     if QUIZ_MARKER in last_assistant:
         return QUIZ_HINT_GRADE
-    last_quiz_index = -1
-    for index, item in enumerate(history):
-        if item["role"] == "assistant" and QUIZ_MARKER in item["content"]:
-            last_quiz_index = index
-    turns_since_quiz = sum(
-        1 for item in history[last_quiz_index + 1 :] if item["role"] == "user"
-    )
-    if turns_since_quiz >= QUIZ_EVERY_TURNS:
-        return QUIZ_HINT_FORCE
-    return QUIZ_HINT_NONE
+    return QUIZ_HINT_OPTIONAL
 
 
 def chat_messages(
