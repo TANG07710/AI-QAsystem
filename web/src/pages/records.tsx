@@ -85,6 +85,7 @@ export function RecordsPage() {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [dateFilter, setDateFilter] = useState("");
+  const [filterOpen, setFilterOpen] = useState(false);
   const [selectedConversations, setSelectedConversations] = useState<Set<number>>(new Set());
   const [selectedEvaluations, setSelectedEvaluations] = useState<Set<number>>(new Set());
 
@@ -271,32 +272,43 @@ export function RecordsPage() {
               title="对话历史"
               count={loading ? undefined : filteredConversations.length}
             />
-            <label className="flex items-center gap-1 text-xs text-slate-400">
-              <CalendarDays className="h-3.5 w-3.5" />
-              <input
-                type="date"
-                value={dateFilter}
+            <div className="flex items-center gap-1 text-xs text-slate-400">
+              <button
+                type="button"
                 aria-label="按日期筛选学习记录"
                 title="按日期筛选学习记录"
-                onChange={(event) => {
-                  setDateFilter(event.target.value);
-                  clearSelection();
-                }}
-                className="h-7 rounded-lg border border-transparent bg-transparent px-1.5 text-xs text-slate-500 outline-none transition hover:border-slate-200 hover:bg-white focus:border-slate-300 focus:bg-white"
-              />
+                className="flex h-6 w-6 items-center justify-center rounded-md transition hover:bg-white hover:text-slate-600"
+                onClick={() => setFilterOpen(!filterOpen || Boolean(dateFilter))}
+              >
+                <CalendarDays className="h-3.5 w-3.5" />
+              </button>
+              {filterOpen ? (
+                <input
+                  type="date"
+                  value={dateFilter}
+                  aria-label="选择筛选日期"
+                  title="选择筛选日期"
+                  onChange={(event) => {
+                    setDateFilter(event.target.value);
+                    clearSelection();
+                  }}
+                  className="h-7 rounded-lg border border-slate-200 bg-white px-1.5 text-xs text-slate-600 outline-none transition focus:border-slate-400"
+                />
+              ) : null}
               {dateFilter ? (
                 <button
                   type="button"
                   className="text-xs text-slate-400 hover:text-slate-700 hover:underline"
                   onClick={() => {
                     setDateFilter("");
+                    setFilterOpen(false);
                     clearSelection();
                   }}
                 >
-                  清除
+                  显示全部
                 </button>
               ) : null}
-            </label>
+            </div>
           </div>
           {!loading && totalCount > 0 ? (
             <div className="flex flex-wrap items-center gap-2">
