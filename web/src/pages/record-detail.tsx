@@ -157,8 +157,6 @@ export function RecordDetailPage() {
         </div>
       </header>
 
-      <p className="text-xs text-slate-400">语音对话已转写为文字，这里只保留文本记录，也可以继续用文字提问。</p>
-
       {error ? <p className="text-sm text-rose-600">{error}</p> : null}
 
       <Card className="max-h-[60vh] space-y-4 overflow-y-auto bg-slate-50/60 p-4 sm:p-6">
@@ -207,8 +205,7 @@ export function RecordDetailPage() {
             }
           }}
         />
-        <div className="flex items-center justify-between">
-          <span className="text-xs text-slate-400">Enter 发送，Shift+Enter 换行</span>
+        <div className="flex items-center justify-end">
           <Button disabled={!input.trim() || busy} onClick={() => void send()}>
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
             发送

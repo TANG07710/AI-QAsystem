@@ -89,10 +89,7 @@ export function WorkbenchPage() {
       <header className="flex items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <NavIconTile icon={CompassSolid} tone="#4f7cff" />
-          <div>
-            <h1 className="text-xl font-semibold">学习方向</h1>
-            <p className="text-sm text-slate-500">勾选你感兴趣的工种，技术栈可以跨工种共享</p>
-          </div>
+          <h1 className="text-xl font-semibold">学习方向</h1>
         </div>
         <Button onClick={() => setAdding((value) => !value)}>
           <Plus className="h-4 w-4" />
@@ -178,10 +175,7 @@ export function WorkbenchPage() {
       {loading ? (
         <p className="text-sm text-slate-500">加载中…</p>
       ) : filtered.length === 0 ? (
-        <EmptyState
-          title={cards.length === 0 ? "还没有工种" : "没有匹配的工种"}
-          hint={cards.length === 0 ? "点右上角添加，从 12 个预置方向里挑" : "换个筛选条件试试"}
-        />
+        <EmptyState title={cards.length === 0 ? "还没有工种" : "没有匹配的工种"} />
       ) : view === "grid" ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map((card) => {

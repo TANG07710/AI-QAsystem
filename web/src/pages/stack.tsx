@@ -8,7 +8,6 @@ import {
   FileUp,
   Link2,
   Loader2,
-  MessageSquare,
   Plus,
   RefreshCw,
   Scissors,
@@ -17,7 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import { EvaluationCard } from "../components/evaluation-card";
 import { TechIcon } from "../components/tech-icon";
 import { Badge, Button, Card, EmptyState, Input, Progress } from "../components/ui";
@@ -240,7 +239,6 @@ function AnalysisPanel({ analysis }: { analysis: MaterialAnalysis }) {
 
 export function StackPage() {
   const { stackId } = useParams();
-  const navigate = useNavigate();
   const location = useLocation();
   const id = Number(stackId);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -359,11 +357,6 @@ export function StackPage() {
     } catch (exc) {
       setError(exc instanceof Error ? exc.message : "操作失败");
     }
-  }
-
-  async function startConversation() {
-    const conversation = await api.createConversation(id, `${stack?.name ?? ""} 学习`);
-    navigate(`/conversations/${conversation.id}`);
   }
 
   function openJoin() {
@@ -503,10 +496,6 @@ export function StackPage() {
             )}
             评估一下
           </Button>
-          <Button onClick={() => void startConversation()} disabled={!progress?.total_chapters}>
-            <MessageSquare className="h-4 w-4" />
-            开始对话
-          </Button>
         </div>
       </header>
 
@@ -515,9 +504,7 @@ export function StackPage() {
 
       <Card className="flex flex-wrap items-center gap-2 py-3">
         <span className="text-xs font-medium text-slate-500">所属工种</span>
-        {jobTypes.length === 0 ? (
-          <span className="text-xs text-slate-400">还没有加入任何工种</span>
-        ) : (
+        {jobTypes.length === 0 ? null : (
           jobTypes.map((jobType) => (
             <span
               key={jobType.id}
@@ -580,7 +567,7 @@ export function StackPage() {
         </Card>
 
         {materials.length === 0 ? (
-          <EmptyState title="还没有资料" hint="上传一份资料，系统会读取内容并总结成一个知识点章节" />
+          <EmptyState title="还没有资料" />
         ) : (
           materials.map((material) => {
             const status = MATERIAL_STATUS[material.status] ?? { label: material.status, tone: "neutral" };
@@ -601,19 +588,11 @@ export function StackPage() {
                     </Button>
                   ) : null}
                 </div>
-                {material.status === "invalid" ? (
-                  <p className="text-xs text-slate-500">
-                    章节已从进度、评估和出题中排除，资料内容仍保留，可随时恢复
-                  </p>
-                ) : null}
                 {material.error ? <p className="text-sm text-rose-600">{material.error}</p> : null}
                 {material.analysis ? <AnalysisPanel analysis={material.analysis} /> : null}
 
                 {draft ? (
                   <div className="space-y-2 rounded-lg bg-slate-50 p-3">
-                    <p className="text-xs text-slate-500">
-                      系统已把这份资料总结为一个知识点章节，可以改名或拆成多章后确认
-                    </p>
                     <ChapterEditor
                       materialId={material.id}
                       chapters={draft}
@@ -676,7 +655,7 @@ export function StackPage() {
             ))}
           </Card>
         ) : (
-          <EmptyState title="还没有章节" hint="资料解析并确认章节后，这里会显示学习进度" />
+          <EmptyState title="还没有章节" />
         )}
       </section>
 

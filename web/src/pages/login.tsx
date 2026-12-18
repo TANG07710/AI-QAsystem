@@ -26,7 +26,6 @@ export function LoginPage() {
           <CatMark className="h-14 w-14" />
         </span>
         <h1 className="mt-4 text-xl font-semibold text-slate-900">猫猫学习助手</h1>
-        <p className="mt-1 text-sm text-slate-500">AI 技术问答学习 · 登录后继续</p>
         <a
           href="/api/auth/login"
           className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-slate-700"
@@ -34,7 +33,6 @@ export function LoginPage() {
           <LogIn className="h-4 w-4" />
           使用 GitHub 登录
         </a>
-        <p className="mt-3 text-xs text-slate-400">仅白名单内的 GitHub 账号可以进入</p>
       </div>
     </div>
   );

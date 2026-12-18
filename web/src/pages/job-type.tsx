@@ -129,12 +129,7 @@ export function JobTypePage() {
             />
           </div>
         ) : null}
-        <div>
-          <h1 className="text-xl font-semibold">{detail?.job_type.name ?? "工种"}</h1>
-          <p className="text-sm text-slate-500">
-            {detail?.stacks.length ?? 0} 个技术栈，点击选择练习方式
-          </p>
-        </div>
+        <h1 className="text-xl font-semibold">{detail?.job_type.name ?? "工种"}</h1>
       </header>
 
       {error ? <p className="text-sm text-rose-600">{error}</p> : null}
@@ -171,10 +166,7 @@ export function JobTypePage() {
         </div>
       ) : (
         <div className="space-y-3">
-          <EmptyState
-            title="这个工种还没有技术栈"
-            hint="到技术栈库，在某个技术栈下把它加入这个工种"
-          />
+          <EmptyState title="这个工种还没有技术栈" />
           <Link
             to="/stacks"
             className="inline-flex items-center gap-1 text-sm font-medium text-slate-700 hover:underline"
@@ -238,9 +230,6 @@ export function JobTypePage() {
                       推荐
                     </span>
                   </span>
-                  <span className="mt-1 block text-sm leading-relaxed text-slate-500">
-                    通话练习：说出你这次学了什么，猫猫老师现场提问、倾听并追问，像一次真实的面试。
-                  </span>
                 </span>
                 <ArrowRight className="mt-2 h-4 w-4 shrink-0 text-orange-400" />
               </button>
@@ -260,9 +249,6 @@ export function JobTypePage() {
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-base font-semibold text-slate-900">文字对话</span>
-                  <span className="mt-1 block text-sm leading-relaxed text-slate-500">
-                    文字练习：同样是面试式问答，只是改用打字聊天。猫猫老师随时追问、点评，方便慢慢组织思路。
-                  </span>
                 </span>
                 <ArrowRight className="mt-2 h-4 w-4 shrink-0 text-slate-300" />
               </button>
@@ -270,16 +256,13 @@ export function JobTypePage() {
 
             {createError ? <p className="mt-3 text-sm text-rose-600">{createError}</p> : null}
 
-            <div className="mt-4 flex items-center justify-between gap-3 text-xs text-slate-400">
+            <div className="mt-4 flex items-center justify-end gap-3 text-xs text-slate-400">
               <Link
                 to={`/stacks/${choiceStack.id}`}
                 className="hover:text-slate-700 hover:underline"
               >
                 查看资料与章节
               </Link>
-              {choices && choices.total_chapters === 0 ? (
-                <span>还没有章节，导入资料后即可出题</span>
-              ) : null}
             </div>
           </div>
         </div>

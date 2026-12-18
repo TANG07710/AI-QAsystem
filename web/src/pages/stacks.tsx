@@ -81,10 +81,7 @@ export function StacksPage() {
       <header className="flex items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <NavIconTile icon={LayersSolid} tone="#7c5cf5" />
-          <div>
-            <h1 className="text-xl font-semibold">技术栈库</h1>
-            <p className="text-sm text-slate-500">每个技术栈挂自己的资料，一份资料总结为一个知识点章节</p>
-          </div>
+          <h1 className="text-xl font-semibold">技术栈库</h1>
         </div>
         <Button onClick={() => setCreating((value) => !value)}>
           <Plus className="h-4 w-4" />
@@ -141,7 +138,7 @@ export function StacksPage() {
       {loading ? (
         <p className="text-sm text-slate-500">加载中…</p>
       ) : filtered.length === 0 ? (
-        <EmptyState title="还没有技术栈" hint="点右上角新建一个，然后上传资料开始学" />
+        <EmptyState title="还没有技术栈" />
       ) : view === "grid" ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map(({ stack, progress }) => (

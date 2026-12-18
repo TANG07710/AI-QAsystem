@@ -670,7 +670,7 @@ export function ConversationPage() {
           : dictationState === "recording"
             ? "正在实时转文字，说完点停止结束"
             : "正在识别语音…"
-        : "Enter 发送 · Shift+Enter 换行";
+        : "";
 
   const composer = (
     <div className="rounded-[26px] border border-slate-200 bg-white px-4 py-3 shadow-[0_18px_40px_-28px_rgba(64,84,150,0.55)]">
@@ -697,7 +697,7 @@ export function ConversationPage() {
           {!callMode && dictationState === "recording" ? (
             <VoiceBars className="shrink-0" />
           ) : null}
-          <span className="truncate">{busyHint}</span>
+          {busyHint ? <span className="truncate">{busyHint}</span> : null}
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {!callMode ? (

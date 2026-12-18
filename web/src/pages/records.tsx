@@ -263,10 +263,7 @@ export function RecordsPage() {
     <div className="mx-auto max-w-4xl space-y-6">
       <header className="flex items-center gap-3">
         <NavIconTile icon={HistorySolid} tone="#0d9488" />
-        <div>
-          <h1 className="text-xl font-semibold">学习记录</h1>
-          <p className="text-sm text-slate-500">对话历史与评估记录</p>
-        </div>
+        <h1 className="text-xl font-semibold">学习记录</h1>
       </header>
 
       {error ? <p className="text-sm text-rose-600">{error}</p> : null}
@@ -387,9 +384,9 @@ export function RecordsPage() {
           <p className="text-sm text-slate-500">加载中…</p>
         ) : filteredConversations.length === 0 ? (
           conversations.length === 0 ? (
-            <EmptyState title="还没有对话" hint="从技术栈页面点「开始对话」" />
+            <EmptyState title="还没有对话" />
           ) : (
-            <EmptyState title={`${dateFilter} 没有对话记录`} hint="换个日期或点「显示全部」查看全部" />
+            <EmptyState title={`${dateFilter} 没有对话记录`} />
           )
         ) : (
           <div className="space-y-2.5">
@@ -484,9 +481,9 @@ export function RecordsPage() {
           <p className="text-sm text-slate-500">加载中…</p>
         ) : filteredEvaluations.length === 0 ? (
           evaluations.length === 0 ? (
-            <EmptyState title="还没有评估" hint="对话中点「评估一下」生成第一份评估" />
+            <EmptyState title="还没有评估" />
           ) : (
-            <EmptyState title={`${dateFilter} 没有评估记录`} hint="换个日期或点「显示全部」查看全部" />
+            <EmptyState title={`${dateFilter} 没有评估记录`} />
           )
         ) : (
           filteredEvaluations.map((evaluation) => {
