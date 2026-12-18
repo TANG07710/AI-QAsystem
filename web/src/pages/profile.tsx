@@ -4,8 +4,10 @@ import {
   CircleHelp,
   ClipboardCheck,
   Flame,
+  ImagePlus,
   Loader2,
   Pencil,
+  Trash2,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { NavIconTile, UserSolid } from "../components/nav-icons";
@@ -89,6 +91,9 @@ export function ProfilePage() {
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [uploadingCover, setUploadingCover] = useState(false);
+  const [removingCover, setRemovingCover] = useState(false);
+  const coverRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     void api
@@ -122,6 +127,34 @@ export function ProfilePage() {
     } finally {
       setUploading(false);
       if (fileRef.current) fileRef.current.value = "";
+    }
+  }
+
+  async function handleCoverFile(file: File | undefined) {
+    if (!file) return;
+    setUploadingCover(true);
+    setError(null);
+    try {
+      const result = await api.uploadCover(file);
+      setProfile((prev) => (prev ? { ...prev, ...result } : prev));
+    } catch (exc) {
+      setError(exc instanceof Error ? exc.message : "封面上传失败");
+    } finally {
+      setUploadingCover(false);
+      if (coverRef.current) coverRef.current.value = "";
+    }
+  }
+
+  async function removeCover() {
+    setRemovingCover(true);
+    setError(null);
+    try {
+      const result = await api.removeCover();
+      setProfile((prev) => (prev ? { ...prev, ...result } : prev));
+    } catch (exc) {
+      setError(exc instanceof Error ? exc.message : "移除封面失败");
+    } finally {
+      setRemovingCover(false);
     }
   }
 
@@ -176,132 +209,218 @@ export function ProfilePage() {
     { icon: CircleHelp, label: "累计出题", value: profile.stats.questions, unit: "道", tone: "text-sky-600" },
   ];
 
+  const avatarBlock = (
+    <div className="relative shrink-0">
+      {profile.avatar ? (
+        <img
+          src={`${profile.avatar}?v=${profile.avatar_version}`}
+          alt=""
+          className="h-28 w-28 rounded-full border-[3px] border-white object-cover shadow-[0_18px_32px_-18px_rgba(30,58,138,0.7)]"
+        />
+      ) : (
+        <span className="flex h-28 w-28 items-center justify-center rounded-full border-[3px] border-white bg-gradient-to-br from-sky-400 to-indigo-600 text-4xl font-semibold uppercase text-white shadow-[0_18px_32px_-18px_rgba(30,58,138,0.7)]">
+          {(profile.name || profile.login).slice(0, 1)}
+        </span>
+      )}
+      {uploading ? (
+        <span className="absolute inset-0 flex items-center justify-center rounded-full bg-slate-900/40 text-white">
+          <Loader2 className="h-5 w-5 animate-spin" />
+        </span>
+      ) : null}
+      <button
+        className="absolute right-0 -bottom-1 flex h-8 w-8 items-center justify-center rounded-full border border-white bg-white text-slate-600 shadow-[0_8px_16px_-8px_rgba(30,58,138,0.6)] transition hover:text-slate-900"
+        onClick={() => fileRef.current?.click()}
+        aria-label="更换头像"
+        disabled={uploading}
+      >
+        <Camera className="h-4 w-4" />
+      </button>
+      <input
+        ref={fileRef}
+        type="file"
+        accept=".png,.jpg,.jpeg,.webp"
+        className="hidden"
+        onChange={(event) => void handleFile(event.target.files?.[0])}
+      />
+    </div>
+  );
+
+  const nameBlock = (
+    <div className="min-w-0">
+      {editingName ? (
+        <div className="w-56 max-w-full space-y-2">
+          <Input
+            autoFocus
+            maxLength={32}
+            placeholder="昵称"
+            value={nameDraft}
+            onChange={(event) => setNameDraft(event.target.value)}
+            className="h-9 text-[15px]"
+          />
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-slate-400">{nameDraft.length} / 32</span>
+            <div className="flex gap-2">
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setNameDraft(profile.name);
+                  setEditingName(false);
+                }}
+              >
+                取消
+              </Button>
+              <Button size="sm" onClick={() => void saveName()} disabled={savingName}>
+                {savingName ? "保存中…" : "保存"}
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="flex items-center gap-1.5">
+          <h2 className="truncate text-lg font-semibold text-slate-900">
+            {profile.name || profile.login}
+          </h2>
+          <button
+            className="rounded-full p-1 text-slate-300 transition hover:bg-white hover:text-slate-600"
+            onClick={() => {
+              setNameDraft(profile.name);
+              setEditingName(true);
+            }}
+            aria-label="修改昵称"
+            title="修改昵称"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+      <p className="mt-0.5 text-sm text-slate-500">@{profile.login}</p>
+      <p className="mt-0.5 text-sm text-slate-500">
+        {formatJoined(profile.joined_at)} 加入
+      </p>
+      <p className="mt-1 text-xs text-slate-400">昵称和头像在首次 GitHub 登录时导入，可在这里改</p>
+    </div>
+  );
+
+  const statsBlock = (
+    <div className="grid flex-1 grid-cols-2 gap-3 lg:grid-cols-4">
+      {stats.map(({ icon: Icon, label, value, unit, tone }) => (
+        <div
+          key={label}
+          className="rounded-xl border border-white bg-white/70 px-3 py-2.5"
+        >
+          <div className="flex items-center gap-1.5">
+            <Icon className={cn("h-3.5 w-3.5", tone)} />
+            <span className="text-[11px] text-slate-500">{label}</span>
+          </div>
+          <p className="mt-1 text-xl leading-none font-semibold tabular-nums text-slate-900">
+            {value.toLocaleString()}
+            <span className="ml-0.5 text-xs font-normal text-slate-400">{unit}</span>
+          </p>
+        </div>
+      ))}
+    </div>
+  );
+
+  const busyCover = uploadingCover || removingCover;
+
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      <header className="flex items-center gap-3">
-        <NavIconTile icon={UserSolid} tone="#f59e0b" />
-        <div>
-          <h1 className="text-xl font-semibold">个人主页</h1>
-          <p className="text-sm text-slate-500">和 GitHub 一样，记录你的学习轨迹</p>
+      <header className="flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <NavIconTile icon={UserSolid} tone="#f59e0b" />
+          <div>
+            <h1 className="text-xl font-semibold">个人主页</h1>
+            <p className="text-sm text-slate-500">和 GitHub 一样，记录你的学习轨迹</p>
+          </div>
         </div>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => coverRef.current?.click()}
+          disabled={busyCover}
+        >
+          {uploadingCover ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <ImagePlus className="h-4 w-4" />
+          )}
+          {profile.cover ? "更换封面" : "设置封面"}
+        </Button>
+        <input
+          ref={coverRef}
+          type="file"
+          accept=".png,.jpg,.jpeg,.webp"
+          className="hidden"
+          onChange={(event) => void handleCoverFile(event.target.files?.[0])}
+        />
       </header>
 
       {error ? (
         <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-600">{error}</p>
       ) : null}
 
-      <Card className="p-6">
-        <div className="flex flex-col gap-6 md:flex-row md:items-center">
-          <div className="flex items-center gap-5">
-            <div className="relative shrink-0">
-              {profile.avatar ? (
-                <img
-                  src={`${profile.avatar}?v=${profile.avatar_version}`}
-                  alt=""
-                  className="h-28 w-28 rounded-full border-[3px] border-white object-cover shadow-[0_18px_32px_-18px_rgba(30,58,138,0.7)]"
-                />
-              ) : (
-                <span className="flex h-28 w-28 items-center justify-center rounded-full border-[3px] border-white bg-gradient-to-br from-sky-400 to-indigo-600 text-4xl font-semibold uppercase text-white shadow-[0_18px_32px_-18px_rgba(30,58,138,0.7)]">
-                  {(profile.name || profile.login).slice(0, 1)}
-                </span>
-              )}
-              {uploading ? (
-                <span className="absolute inset-0 flex items-center justify-center rounded-full bg-slate-900/40 text-white">
-                  <Loader2 className="h-5 w-5 animate-spin" />
-                </span>
-              ) : null}
+      <Card className="overflow-hidden p-0">
+        {profile.cover ? (
+          <div className="relative h-36 w-full sm:h-44">
+            <img
+              src={`${profile.cover}?v=${profile.cover_version}`}
+              alt=""
+              className="h-full w-full object-cover"
+            />
+            <div className="absolute right-4 bottom-3 flex items-center gap-2">
               <button
-                className="absolute right-0 -bottom-1 flex h-8 w-8 items-center justify-center rounded-full border border-white bg-white text-slate-600 shadow-[0_8px_16px_-8px_rgba(30,58,138,0.6)] transition hover:text-slate-900"
-                onClick={() => fileRef.current?.click()}
-                aria-label="更换头像"
-                disabled={uploading}
+                type="button"
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-white/95 text-slate-600 shadow-[0_8px_16px_-8px_rgba(30,58,138,0.6)] transition hover:bg-white hover:text-slate-900 disabled:opacity-60"
+                onClick={() => coverRef.current?.click()}
+                aria-label="更换封面"
+                title="更换封面"
+                disabled={busyCover}
               >
-                <Camera className="h-4 w-4" />
+                {uploadingCover ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Camera className="h-4 w-4" />
+                )}
               </button>
-              <input
-                ref={fileRef}
-                type="file"
-                accept=".png,.jpg,.jpeg,.webp"
-                className="hidden"
-                onChange={(event) => void handleFile(event.target.files?.[0])}
-              />
-            </div>
-            <div className="min-w-0">
-              {editingName ? (
-                <div className="w-56 max-w-full space-y-2">
-                  <Input
-                    autoFocus
-                    maxLength={32}
-                    placeholder="昵称"
-                    value={nameDraft}
-                    onChange={(event) => setNameDraft(event.target.value)}
-                    className="h-9 text-[15px]"
-                  />
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-slate-400">{nameDraft.length} / 32</span>
-                    <div className="flex gap-2">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => {
-                          setNameDraft(profile.name);
-                          setEditingName(false);
-                        }}
-                      >
-                        取消
-                      </Button>
-                      <Button size="sm" onClick={() => void saveName()} disabled={savingName}>
-                        {savingName ? "保存中…" : "保存"}
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="flex items-center gap-1.5">
-                  <h2 className="truncate text-lg font-semibold text-slate-900">
-                    {profile.name || profile.login}
-                  </h2>
-                  <button
-                    className="rounded-full p-1 text-slate-300 transition hover:bg-white hover:text-slate-600"
-                    onClick={() => {
-                      setNameDraft(profile.name);
-                      setEditingName(true);
-                    }}
-                    aria-label="修改昵称"
-                    title="修改昵称"
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              )}
-              <p className="mt-0.5 text-sm text-slate-500">@{profile.login}</p>
-              <p className="mt-0.5 text-sm text-slate-500">
-                {formatJoined(profile.joined_at)} 加入
-              </p>
-              <p className="mt-1 text-xs text-slate-400">昵称和头像在首次 GitHub 登录时导入，可在这里改</p>
-            </div>
-          </div>
-
-          <div className="grid flex-1 grid-cols-2 gap-3 lg:grid-cols-4">
-            {stats.map(({ icon: Icon, label, value, unit, tone }) => (
-              <div
-                key={label}
-                className="rounded-xl border border-white bg-white/70 px-3 py-2.5"
+              <button
+                type="button"
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-white/95 text-slate-500 shadow-[0_8px_16px_-8px_rgba(30,58,138,0.6)] transition hover:bg-white hover:text-rose-600 disabled:opacity-60"
+                onClick={() => void removeCover()}
+                aria-label="移除封面"
+                title="移除封面"
+                disabled={busyCover}
               >
-                <div className="flex items-center gap-1.5">
-                  <Icon className={cn("h-3.5 w-3.5", tone)} />
-                  <span className="text-[11px] text-slate-500">{label}</span>
-                </div>
-                <p className="mt-1 text-xl leading-none font-semibold tabular-nums text-slate-900">
-                  {value.toLocaleString()}
-                  <span className="ml-0.5 text-xs font-normal text-slate-400">{unit}</span>
-                </p>
-              </div>
-            ))}
+                {removingCover ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Trash2 className="h-4 w-4" />
+                )}
+              </button>
+            </div>
           </div>
-        </div>
+        ) : null}
 
-        <div className="mt-6 border-t border-slate-100 pt-5">
+        <div className={profile.cover ? "px-6 pb-6" : "p-6"}>
+          {profile.cover ? (
+            <>
+              <div className="relative -mt-16 w-fit">{avatarBlock}</div>
+              <div className="mt-2 flex flex-col gap-6 md:flex-row md:items-center">
+                {nameBlock}
+                {statsBlock}
+              </div>
+            </>
+          ) : (
+            <div className="flex flex-col gap-6 md:flex-row md:items-center">
+              <div className="flex items-center gap-5">
+                {avatarBlock}
+                {nameBlock}
+              </div>
+              {statsBlock}
+            </div>
+          )}
+
+          <div className="mt-6 border-t border-slate-100 pt-5">
           {editing ? (
             <div className="space-y-2">
               <Textarea
@@ -350,6 +469,7 @@ export function ProfilePage() {
               </span>
             </button>
           )}
+          </div>
         </div>
       </Card>
 

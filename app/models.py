@@ -19,6 +19,7 @@ class User(Base):
     name: Mapped[str] = mapped_column(String(64), default="")
     bio: Mapped[str] = mapped_column(String(160), default="")
     avatar: Mapped[str | None] = mapped_column(String(256))
+    cover: Mapped[str | None] = mapped_column(String(256))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

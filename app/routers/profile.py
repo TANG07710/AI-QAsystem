@@ -12,6 +12,13 @@ from app.services.avatars import (
     avatar_version,
     save_avatar,
 )
+from app.services.covers import (
+    COVER_PATH,
+    cover_response,
+    cover_version,
+    remove_cover_files,
+    save_cover,
+)
 from app.services.usage import activity_counts, streak_from_dates, total_counts
 
 router = APIRouter(prefix="/api/profile", tags=["profile"])
@@ -27,6 +34,8 @@ def _profile_payload(session: Session, user: User) -> dict:
         "bio": user.bio,
         "avatar": user.avatar,
         "avatar_version": avatar_version(user.id) if user.avatar else 0,
+        "cover": user.cover,
+        "cover_version": cover_version(user.id) if user.cover else 0,
         "joined_at": user.created_at.isoformat(),
         "stats": {
             "streak_days": streak_from_dates(set(counts)),
@@ -78,3 +87,31 @@ async def upload_avatar(
 @router.get("/avatar")
 def get_avatar(user: User = Depends(get_current_user)) -> FileResponse:
     return avatar_response(user.id)
+
+
+@router.post("/cover")
+async def upload_cover(
+    file: UploadFile = File(...),
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+) -> dict:
+    await save_cover(file, user.id)
+    user.cover = COVER_PATH
+    session.commit()
+    return {"cover": user.cover, "cover_version": cover_version(user.id)}
+
+
+@router.delete("/cover")
+def delete_cover(
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+) -> dict:
+    remove_cover_files(user.id)
+    user.cover = None
+    session.commit()
+    return {"cover": None, "cover_version": 0}
+
+
+@router.get("/cover")
+def get_cover(user: User = Depends(get_current_user)) -> FileResponse:
+    return cover_response(user.id)

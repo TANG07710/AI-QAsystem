@@ -258,6 +258,8 @@ export interface ProfileActivity {
 }
 
 export interface Profile extends CurrentUser {
+  cover: string | null;
+  cover_version: number;
   joined_at: string;
   stats: ProfileStats;
   activity: ProfileActivity[];
@@ -401,6 +403,18 @@ export const api = {
       body: form,
     });
   },
+  uploadCover: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<{ cover: string; cover_version: number }>("/api/profile/cover", {
+      method: "POST",
+      body: form,
+    });
+  },
+  removeCover: () =>
+    request<{ cover: null; cover_version: number }>("/api/profile/cover", {
+      method: "DELETE",
+    }),
 };
 
 export type StreamEvent = Record<string, unknown>;
