@@ -74,6 +74,7 @@ export function JobTypePage() {
       const conversation = await api.createConversation(
         choiceStack.id,
         `${choiceStack.name} 学习`,
+        style === "call" ? "call" : "chat",
       );
       navigate(`/conversations/${conversation.id}`, {
         state: {

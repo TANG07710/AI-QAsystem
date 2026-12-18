@@ -357,8 +357,8 @@ export const api = {
     request<Conversation[]>(
       stackId ? `/api/conversations?tech_stack_id=${stackId}` : "/api/conversations",
     ),
-  createConversation: (stackId: number, title: string) =>
-    request<Conversation>("/api/conversations", json({ tech_stack_id: stackId, title })),
+  createConversation: (stackId: number, title: string, style: "chat" | "call" = "chat") =>
+    request<Conversation>("/api/conversations", json({ tech_stack_id: stackId, title, style })),
   getConversation: (id: number) => request<ConversationDetail>(`/api/conversations/${id}`),
   deleteConversation: (id: number) =>
     request<void>(`/api/conversations/${id}`, { method: "DELETE" }),

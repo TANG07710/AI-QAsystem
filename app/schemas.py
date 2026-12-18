@@ -144,6 +144,7 @@ class SearchHit(BaseModel):
 class ConversationCreate(BaseModel):
     tech_stack_id: int
     title: str = ""
+    style: Literal["chat", "call"] = "chat"
 
 
 class ConversationOut(BaseModel):

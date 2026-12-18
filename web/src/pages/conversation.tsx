@@ -4,14 +4,17 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { EvaluationCard } from "../components/evaluation-card";
 import { CallStage } from "../components/call-stage";
 import { ChatText } from "../components/chat-text";
+import { UserAvatar } from "../components/user-avatar";
 import { Badge, Button } from "../components/ui";
 import { cn } from "../lib/cn";
 import {
   api,
+  currentUser,
   extractPartialField,
   streamEvents,
   type Answer,
   type ConversationDetail,
+  type CurrentUser,
   type Evaluation,
   type Message,
   type QuestionDetail,
@@ -72,12 +75,13 @@ function AssistantBlock({ children }: { children: ReactNode }) {
   );
 }
 
-function UserBubble({ children }: { children: ReactNode }) {
+function UserBubble({ children, user }: { children: ReactNode; user: CurrentUser | null }) {
   return (
-    <div className="flex justify-end">
+    <div className="flex items-start justify-end gap-3">
       <div className="max-w-[80%] rounded-2xl rounded-br-md bg-[#e3eefc] px-4 py-2.5 text-[15px] leading-6 whitespace-pre-wrap text-slate-800">
         {children}
       </div>
+      <UserAvatar user={user} className="mt-0.5 h-7 w-7 text-[11px]" />
     </div>
   );
 }
@@ -101,6 +105,7 @@ export function ConversationPage() {
   const [streamText, setStreamText] = useState("");
   const [evaluation, setEvaluation] = useState<Evaluation | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [user, setUser] = useState<CurrentUser | null>(null);
 
   const [voices, setVoices] = useState<Voice[]>([]);
   const [voice, setVoice] = useState(() => localStorage.getItem("yaya.voice") ?? "vivian");
@@ -217,6 +222,10 @@ export function ConversationPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    void currentUser().then(setUser).catch(() => {});
+  }, []);
 
   useEffect(() => {
     const element = composerRef.current;
@@ -338,6 +347,16 @@ export function ConversationPage() {
     }, abortRef.current?.signal);
     streamer.flush();
     return captured;
+  }
+
+  async function chatAction(content: string) {
+    setPendingUser(content);
+    await streamEvents(
+      `/api/conversations/${id}/chat`,
+      { content },
+      onDelta,
+      abortRef.current?.signal,
+    );
   }
 
   async function confirmScope() {
@@ -595,6 +614,12 @@ export function ConversationPage() {
   function submitInput() {
     const content = input.trim();
     if (!content || busy !== null || !detail) return;
+    if (!callMode) {
+      void run("message", async () => {
+        await sendWithRestore(setInput, content, () => chatAction(content));
+      });
+      return;
+    }
     if (scoping) {
       if (scopeReady && isScopeConfirm(content)) {
         void run("question", async () => {
@@ -673,7 +698,11 @@ export function ConversationPage() {
 
   function renderTextMessage(message: Message) {
     if (message.role === "user") {
-      return <UserBubble key={`m-${message.id}`}>{message.content}</UserBubble>;
+      return (
+        <UserBubble key={`m-${message.id}`} user={user}>
+          {message.content}
+        </UserBubble>
+      );
     }
     const uncovered = message.content.startsWith(NOT_COVERED);
     const body = uncovered ? message.content.slice(NOT_COVERED.length).trimStart() : message.content;
@@ -729,7 +758,7 @@ export function ConversationPage() {
         </AssistantBlock>
         {answer ? (
           <>
-            <UserBubble>{answer.content}</UserBubble>
+            <UserBubble user={user}>{answer.content}</UserBubble>
             <AssistantBlock>
               {answer.verdict ? (
                 <div className="flex items-center gap-2">
@@ -791,7 +820,7 @@ export function ConversationPage() {
             ? renderQuestion(entry.question, entry.index)
             : null,
       )}
-      {pendingUser ? <UserBubble>{pendingUser}</UserBubble> : null}
+      {pendingUser ? <UserBubble user={user}>{pendingUser}</UserBubble> : null}
       {busy === "question" ? (
         <AssistantBlock>
           <p className="text-xs text-slate-400">正在出题…</p>
@@ -823,15 +852,17 @@ export function ConversationPage() {
     </>
   );
 
-  const composerPlaceholder = scoping
-    ? "说说你这次学了什么，例如：今天学了 Go 的函数和 defer"
-    : mode === "答疑"
-      ? "有什么不懂的直接问…"
-      : current && !currentAnswer?.verdict && !current.skipped
-        ? "输入你的理解…"
-        : current
-          ? "针对这道题继续追问…"
-          : "输入你的问题…";
+  const composerPlaceholder = !callMode
+    ? "和鸭鸭老师聊聊你学到的内容…"
+    : scoping
+      ? "说说你这次学了什么，例如：今天学了 Go 的函数和 defer"
+      : mode === "答疑"
+        ? "有什么不懂的直接问…"
+        : current && !currentAnswer?.verdict && !current.skipped
+          ? "输入你的理解…"
+          : current
+            ? "针对这道题继续追问…"
+            : "输入你的问题…";
 
   const busyHint =
     busy === "question"
@@ -949,6 +980,35 @@ export function ConversationPage() {
       {error ? <p className="mb-2 text-sm text-rose-600">{error}</p> : null}
       {suggestions}
       {composer}
+    </>
+  );
+
+  const reviewMessages = detail?.messages.filter((message) => message.kind === "text") ?? [];
+  const reviewLog = (
+    <>
+      {!detail && !error ? (
+        <AssistantBlock>
+          <TypingDots />
+        </AssistantBlock>
+      ) : null}
+      {detail && reviewMessages.length === 0 && !pendingUser ? (
+        <AssistantBlock>
+          <p>
+            我们来聊聊你学过的内容吧。可以直接问我概念、说说你学到了哪儿，我也会时不时出个小测帮你检验。
+          </p>
+        </AssistantBlock>
+      ) : null}
+      {reviewMessages.map((message) => renderTextMessage(message))}
+      {pendingUser ? <UserBubble user={user}>{pendingUser}</UserBubble> : null}
+      {busy === "message" ? (
+        <AssistantBlock>
+          {streamText.startsWith(NOT_COVERED) ? (
+            <p className="text-xs font-medium text-amber-600">此回答未基于你的资料</p>
+          ) : null}
+          {streamText ? <ChatText text={streamingFile(streamText)} /> : <TypingDots />}
+        </AssistantBlock>
+      ) : null}
+      <div ref={endRef} />
     </>
   );
 
@@ -1077,17 +1137,16 @@ export function ConversationPage() {
         </button>
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-lg font-semibold">{detail?.conversation.title || "对话"}</h1>
-          <p className="truncate text-xs text-slate-500">鸭鸭老师 · AI 出题助手</p>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {modeSwitch}
-          {evaluateButton}
+          <p className="truncate text-xs text-slate-500">鸭鸭老师 · 对话式复习</p>
         </div>
       </header>
 
-      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-1 py-4">{chatLog}</div>
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-1 py-4">{reviewLog}</div>
 
-      <div className="shrink-0 pt-1">{inputArea}</div>
+      <div className="shrink-0 pt-1">
+        {error ? <p className="mb-2 text-sm text-rose-600">{error}</p> : null}
+        {composer}
+      </div>
     </div>
   );
 }

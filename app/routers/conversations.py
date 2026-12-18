@@ -100,7 +100,13 @@ def create_conversation(
     stack = session.get(TechStack, payload.tech_stack_id)
     if stack is None or stack.user_id != user.id:
         raise HTTPException(status_code=404, detail="技术栈不存在")
-    conversation = Conversation(user_id=user.id, tech_stack_id=stack.id, title=payload.title)
+    conversation = Conversation(
+        user_id=user.id,
+        tech_stack_id=stack.id,
+        title=payload.title,
+        # 对话式复习直接开聊；会话式通话沿用「确认范围 → 出题」流程。
+        status="scoping" if payload.style == "call" else "practicing",
+    )
     session.add(conversation)
     session.commit()
     return conversation
@@ -320,6 +326,48 @@ def post_message(
                 )
             )
             qa.log_usage(stream_session, user_id, "qa", usage)
+            stream_session.commit()
+        yield {"done": True}
+
+    return _sse(source)
+
+
+@router.post("/conversations/{conversation_id}/chat")
+def chat_message(
+    conversation_id: int,
+    payload: MessageCreate,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+) -> StreamingResponse:
+    conversation = _owned_conversation(session, user, conversation_id)
+    ensure_message_quota(session, user.id)
+    # 先取历史再落库本轮消息，否则本轮内容会同时出现在历史和任务指令里。
+    messages = qa.chat_messages(session, conversation, payload.content, user.id, _retriever())
+    session.add(
+        Message(conversation_id=conversation.id, role="user", kind="text", content=payload.content)
+    )
+    user_id = user.id
+    session.commit()
+
+    def source() -> Iterator[dict]:
+        parts: list[str] = []
+        usage = None
+        for event in llm.stream_text(messages, max_tokens=800):
+            if "delta" in event:
+                parts.append(event["delta"])
+            else:
+                usage = event["usage"]
+            yield event
+        with SessionLocal() as stream_session:
+            stream_session.add(
+                Message(
+                    conversation_id=conversation_id,
+                    role="assistant",
+                    kind="text",
+                    content="".join(parts),
+                )
+            )
+            qa.log_usage(stream_session, user_id, "chat", usage)
             stream_session.commit()
         yield {"done": True}
 

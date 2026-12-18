@@ -1,25 +1,36 @@
-import { Activity, ArrowLeft, CircleHelp, Layers, Loader2, Send, Sparkles } from "lucide-react";
+import { ArrowLeft, Layers, Loader2, Send, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Chip } from "../components/chip";
 import { TechIcon } from "../components/tech-icon";
+import { UserAvatar } from "../components/user-avatar";
 import { Badge, Button, Card, Textarea } from "../components/ui";
 import {
   api,
+  currentUser,
   streamEvents,
   type ConversationDetail,
+  type CurrentUser,
   type TechStack,
 } from "../lib/api";
 import { cn } from "../lib/cn";
 
 const NOT_COVERED = "【资料未覆盖】";
 
-function MessageBubble({ role, content }: { role: string; content: string }) {
+function MessageBubble({
+  role,
+  content,
+  user,
+}: {
+  role: string;
+  content: string;
+  user: CurrentUser | null;
+}) {
   const assistant = role === "assistant";
   const uncovered = assistant && content.startsWith(NOT_COVERED);
   const text = uncovered ? content.slice(NOT_COVERED.length).trimStart() : content;
   return (
-    <div className={cn("flex gap-2.5", assistant ? "justify-start" : "justify-end")}>
+    <div className={cn("flex items-start gap-2.5", assistant ? "justify-start" : "justify-end")}>
       {assistant ? (
         <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-sky-100 to-violet-100 text-sky-600 ring-1 ring-slate-200/70">
           <Sparkles className="h-4 w-4" />
@@ -38,6 +49,7 @@ function MessageBubble({ role, content }: { role: string; content: string }) {
         ) : null}
         <p className="whitespace-pre-wrap break-words">{text}</p>
       </div>
+      {assistant ? null : <UserAvatar user={user} className="mt-0.5 h-7 w-7 text-[11px]" />}
     </div>
   );
 }
@@ -47,6 +59,7 @@ export function RecordDetailPage() {
   const id = Number(conversationId);
   const [detail, setDetail] = useState<ConversationDetail | null>(null);
   const [stack, setStack] = useState<TechStack | null>(null);
+  const [user, setUser] = useState<CurrentUser | null>(null);
   const [input, setInput] = useState("");
   const [pending, setPending] = useState("");
   const [streamText, setStreamText] = useState("");
@@ -72,6 +85,10 @@ export function RecordDetailPage() {
     return () => abortRef.current?.abort();
   }, [load]);
 
+  useEffect(() => {
+    void currentUser().then(setUser).catch(() => {});
+  }, []);
+
   const messages = detail?.messages.filter((message) => message.kind === "text") ?? [];
 
   useEffect(() => {
@@ -90,7 +107,7 @@ export function RecordDetailPage() {
     setError(null);
     try {
       await streamEvents(
-        `/api/conversations/${id}/messages`,
+        `/api/conversations/${id}/chat`,
         { content },
         (delta) => setStreamText((text) => text + delta),
         controller.signal,
@@ -109,8 +126,6 @@ export function RecordDetailPage() {
       }
     }
   }
-
-  const status = detail?.conversation.status === "practicing" ? "practicing" : "scoping";
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-5">
@@ -133,13 +148,9 @@ export function RecordDetailPage() {
           </h1>
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
             <Chip icon={Layers}>{stack?.name ?? "技术栈"}</Chip>
-            <Badge tone={status === "practicing" ? "info" : "warning"} className="gap-1 px-2.5 py-1">
-              {status === "practicing" ? (
-                <Activity className="h-3.5 w-3.5" />
-              ) : (
-                <CircleHelp className="h-3.5 w-3.5" />
-              )}
-              {status === "practicing" ? "练习中" : "待确认范围"}
+            <Badge tone="info" className="gap-1 px-2.5 py-1">
+              <Sparkles className="h-3.5 w-3.5" />
+              对话复习
             </Badge>
             <span className="text-xs text-slate-400">{messages.length} 条文字消息</span>
           </div>
@@ -155,9 +166,14 @@ export function RecordDetailPage() {
           <p className="py-6 text-center text-sm text-slate-500">这段记录还没有文字对话</p>
         ) : null}
         {messages.map((message) => (
-          <MessageBubble key={message.id} role={message.role} content={message.content} />
+          <MessageBubble
+            key={message.id}
+            role={message.role}
+            content={message.content}
+            user={user}
+          />
         ))}
-        {pending ? <MessageBubble role="user" content={pending} /> : null}
+        {pending ? <MessageBubble role="user" content={pending} user={user} /> : null}
         {busy ? (
           <div className="flex gap-2.5">
             <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-sky-100 to-violet-100 text-sky-600 ring-1 ring-slate-200/70">
@@ -181,7 +197,7 @@ export function RecordDetailPage() {
       <Card className="space-y-3">
         <Textarea
           rows={2}
-          placeholder="继续用文字提问…"
+          placeholder="继续和鸭鸭老师聊聊…"
           value={input}
           onChange={(event) => setInput(event.target.value)}
           onKeyDown={(event) => {

@@ -20,8 +20,13 @@ from app.models import (
 )
 from app.services import llm
 from app.services.prompts import (
+    CHAT_SYSTEM_PROMPT,
+    CHAT_TASK,
     QA_TASK,
     QUESTION_TASK,
+    QUIZ_HINT_FORCE,
+    QUIZ_HINT_GRADE,
+    QUIZ_HINT_NONE,
     REVIEW_TASK,
     SCOPE_CONFIRM,
     SUMMARY_TASK,
@@ -31,7 +36,7 @@ from app.services.prompts import (
     build_messages,
     document_block,
 )
-from app.services.progress import open_chapter_ids, refresh_chapter_status
+from app.services.progress import STATUS_SKIPPED, open_chapter_ids, refresh_chapter_status
 from app.services.retriever import Retriever, ScoredChunk
 
 # 2026-12-11 两次实测：提示词禁止后仍会出「以下哪项描述是正确的？」这种没有选项的选择题，
@@ -498,4 +503,85 @@ def qa_messages(
         task = f"{task}\n\n{hint}"
     return build_messages(
         document_block(chunks), task, history, summary
+    )
+
+
+QUIZ_MARKER = "【小测】"
+QUIZ_REQUEST = re.compile(r"考考我|考我一?下|出(一?道)?题|测测我|测一下|检测一下|小测|来道题|测验")
+# 每隔这么多条用户消息出一次小测，避免每轮都考学习者。
+QUIZ_EVERY_TURNS = 2
+
+
+def chat_chapter_ids(session: Session, tech_stack_id: int) -> list[int]:
+    rows = (
+        session.query(Chapter.id)
+        .join(Material, Chapter.material_id == Material.id)
+        .filter(
+            Chapter.tech_stack_id == tech_stack_id,
+            Material.status == "ready",
+            Chapter.status != STATUS_SKIPPED,
+        )
+        .all()
+    )
+    return [chapter_id for (chapter_id,) in rows]
+
+
+def _chat_retrieve(
+    session: Session,
+    conversation: Conversation,
+    user_id: int,
+    retriever: Retriever,
+    query: str,
+) -> list[ScoredChunk]:
+    chapter_ids = chat_chapter_ids(session, conversation.tech_stack_id)
+    if not chapter_ids:
+        return []
+    hits = retriever.search(
+        user_id,
+        str(conversation.tech_stack_id),
+        query,
+        top_k=8,
+        chapter_ids=chapter_ids,
+    )
+    return fit_budget(hits, settings.prompt_chunk_budget)
+
+
+def chat_quiz_hint(history: list[dict], content: str) -> str:
+    if QUIZ_REQUEST.search(content):
+        return QUIZ_HINT_FORCE
+    last_assistant = next(
+        (item["content"] for item in reversed(history) if item["role"] == "assistant"), ""
+    )
+    # 上一轮刚出过小测，学习者这条消息就是在作答，先评讲，不急着再考。
+    if QUIZ_MARKER in last_assistant:
+        return QUIZ_HINT_GRADE
+    last_quiz_index = -1
+    for index, item in enumerate(history):
+        if item["role"] == "assistant" and QUIZ_MARKER in item["content"]:
+            last_quiz_index = index
+    turns_since_quiz = sum(
+        1 for item in history[last_quiz_index + 1 :] if item["role"] == "user"
+    )
+    if turns_since_quiz >= QUIZ_EVERY_TURNS:
+        return QUIZ_HINT_FORCE
+    return QUIZ_HINT_NONE
+
+
+def chat_messages(
+    session: Session,
+    conversation: Conversation,
+    content: str,
+    user_id: int,
+    retriever: Retriever,
+) -> list[dict]:
+    history = recent_history(session, conversation.id)
+    summary = ensure_summary(session, conversation)
+    context = " ".join([*(item["content"] for item in history[-2:]), content])[-400:]
+    chunks = _chat_retrieve(session, conversation, user_id, retriever, context)
+    task = CHAT_TASK.format(
+        question=content,
+        quiz_hint=chat_quiz_hint(history, content),
+    )
+    return build_messages(
+        document_block(chunks), task, history, summary, system=CHAT_SYSTEM_PROMPT
     )
