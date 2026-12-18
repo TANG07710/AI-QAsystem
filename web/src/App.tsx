@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { Layout } from "./components/layout";
 import { ConversationPage } from "./pages/conversation";
 import { JobTypePage } from "./pages/job-type";
+import { LoginPage } from "./pages/login";
 import { ProfilePage } from "./pages/profile";
 import { RecordDetailPage } from "./pages/record-detail";
 import { RecordsPage } from "./pages/records";
@@ -12,6 +13,7 @@ import { WorkbenchPage } from "./pages/workbench";
 export function App() {
   return (
     <Routes>
+      <Route path="/login" element={<LoginPage />} />
       <Route element={<Layout />}>
         <Route path="/" element={<WorkbenchPage />} />
         <Route path="/job-types/:jobTypeId" element={<JobTypePage />} />

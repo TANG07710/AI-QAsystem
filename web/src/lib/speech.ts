@@ -69,7 +69,7 @@ export class SentenceStreamer {
 
 function authRedirect(response: Response): void {
   if (response.status === 401) {
-    window.location.href = "/api/auth/login";
+    window.location.href = "/login";
     throw new Error("未登录");
   }
 }
@@ -187,7 +187,7 @@ export class VoicePlayer {
         body: JSON.stringify({ text: sentence, voice: this.voice }),
       });
       if (response.status === 401) {
-        window.location.href = "/api/auth/login";
+        window.location.href = "/login";
         return null;
       }
       if (!response.ok) return null;

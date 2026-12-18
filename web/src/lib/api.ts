@@ -221,7 +221,7 @@ export interface Usage {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, init);
   if (response.status === 401) {
-    window.location.href = "/api/auth/login";
+    window.location.href = "/login";
     throw new Error("未登录");
   }
   if (!response.ok) {
@@ -410,7 +410,7 @@ export async function streamEvents(
   }
   const response = await fetch(path, init);
   if (response.status === 401) {
-    window.location.href = "/api/auth/login";
+    window.location.href = "/login";
     throw new Error("未登录");
   }
   if (!response.ok) {

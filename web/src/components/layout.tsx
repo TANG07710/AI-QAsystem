@@ -12,7 +12,7 @@ const NAV = [
   { to: "/profile", label: "个人主页", icon: UserSolid, end: false, tone: "#f59e0b" },
 ];
 
-function DuckMark() {
+export function DuckMark() {
   return (
     <svg viewBox="0 0 24 24" className="h-[30px] w-[30px]" aria-hidden="true">
       <defs>
@@ -178,14 +178,14 @@ export function Layout() {
               </Link>
               <button
                 className="rounded-lg p-1.5 text-slate-400 transition hover:bg-white hover:text-rose-600"
-                onClick={() => void logout().then(() => window.location.reload())}
+                onClick={() => void logout().then(() => window.location.assign("/login"))}
                 aria-label="退出登录"
               >
                 <LogOut className="h-[18px] w-[18px]" />
               </button>
             </div>
           ) : (
-            <a href="/api/auth/login" className="text-[13px] font-medium text-slate-700 hover:underline">
+            <a href="/login" className="text-[13px] font-medium text-slate-700 hover:underline">
               GitHub 登录
             </a>
           )}
