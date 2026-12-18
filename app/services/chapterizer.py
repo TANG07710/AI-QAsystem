@@ -1,10 +1,15 @@
-from collections.abc import Callable
+import re
 from dataclasses import dataclass
 
+from app.services import llm
 from app.services.parser import ParsedDocument
+from app.services.prompts import CHAPTER_TITLE_SYSTEM, CHAPTER_TITLE_TASK
 
 TITLE_MAX_CHARS = 24
-HEADING_MAX_LEVEL = 2
+EXCERPT_BLOCKS = 8
+EXCERPT_BLOCK_CHARS = 200
+_TITLE_TRIM = "《》「」『』\"'“”‘’。．.：:，,；;、 \t\n"
+_LEADING_INDEX = re.compile(r"^(第?\s*\d+\s*[章节.、)）:：]\s*)+")
 
 
 @dataclass
@@ -12,86 +17,60 @@ class ChapterDraft:
     title: str
     block_start: int
     block_end: int
-    level: int
 
 
-def _title_from(text: str) -> str:
-    first_line = text.strip().splitlines()[0].strip().lstrip("#").strip()
-    return first_line[:TITLE_MAX_CHARS] or "未命名章节"
-
-
-def _chapter_paths(
-    toc: list[tuple[int, str, int]], max_level: int
-) -> list[tuple[tuple[str, ...], str, int]]:
-    stack: list[tuple[int, str]] = []
-    chapters: list[tuple[tuple[str, ...], str, int]] = []
-    for level, title, _page in toc:
-        while stack and stack[-1][0] >= level:
-            stack.pop()
-        stack.append((level, title))
-        if level <= max_level:
-            chapters.append((tuple(item[1] for item in stack), title, level))
-    return chapters
-
-
-def divide_by_headings(
-    document: ParsedDocument, max_level: int = HEADING_MAX_LEVEL
-) -> list[ChapterDraft]:
-    meta = _chapter_paths(document.toc, max_level)
-    if len(meta) < 2:
+def whole_chapter(title: str, block_count: int) -> list[ChapterDraft]:
+    """一份资料对应一个知识点章节，不再按网页目录拆成多章。"""
+    if block_count <= 0:
         return []
-
-    assignments: list[int | None] = []
-    for block in document.blocks:
-        matched, matched_length = None, 0
-        for index, (path, _title, _level) in enumerate(meta):
-            if len(path) > matched_length and block.heading_path[: len(path)] == path:
-                matched, matched_length = index, len(path)
-        assignments.append(matched)
-
-    runs: list[tuple[int, int, int | None]] = []
-    current, start = None, 0
-    for position, assignment in enumerate(assignments):
-        if assignment != current:
-            if position > start:
-                runs.append((start, position, current))
-            current, start = assignment, position
-    if assignments:
-        runs.append((start, len(assignments), current))
-
-    drafts = []
-    for start, end, index in runs:
-        if index is None:
-            drafts.append(ChapterDraft("概述", start, end, 1))
-        else:
-            _path, title, level = meta[index]
-            drafts.append(ChapterDraft(title, start, end, level))
-    return drafts
+    return [ChapterDraft(title or "未命名章节", 0, block_count)]
 
 
-def divide_by_window(
-    document: ParsedDocument, count_tokens: Callable[[str], int], window_tokens: int
-) -> list[ChapterDraft]:
+def _clean_title(raw: str) -> str:
+    title = " ".join(raw.strip().splitlines()).strip()
+    title = _LEADING_INDEX.sub("", title).strip(_TITLE_TRIM)
+    return " ".join(title.split())[:TITLE_MAX_CHARS]
+
+
+def _excerpt(document: ParsedDocument) -> str:
     blocks = document.blocks
-    drafts: list[ChapterDraft] = []
-    start, tokens = 0, 0
-    for index, block in enumerate(blocks):
-        block_tokens = count_tokens(block.text)
-        if tokens + block_tokens > window_tokens and index > start:
-            drafts.append(ChapterDraft(_title_from(blocks[start].text), start, index, 1))
-            start, tokens = index, 0
-        tokens += block_tokens
-    if blocks:
-        drafts.append(ChapterDraft(_title_from(blocks[start].text), start, len(blocks), 1))
-    return drafts
+    if not blocks:
+        return ""
+    step = max(1, len(blocks) // EXCERPT_BLOCKS)
+    picked = blocks[::step][:EXCERPT_BLOCKS]
+    lines = []
+    if document.title:
+        lines.append(f"网页标题：{document.title}")
+    lines.append("正文节选：")
+    lines.extend(block.text[:EXCERPT_BLOCK_CHARS] for block in picked)
+    return "\n".join(lines)
 
 
-def divide_chapters(
-    document: ParsedDocument,
-    count_tokens: Callable[[str], int],
-    window_tokens: int = 800,
-    max_level: int = HEADING_MAX_LEVEL,
-) -> list[ChapterDraft]:
-    return divide_by_headings(document, max_level) or divide_by_window(
-        document, count_tokens, window_tokens
-    )
+def summarize_title(
+    document: ParsedDocument, stack_name: str
+) -> tuple[str | None, dict | None]:
+    excerpt = _excerpt(document)
+    if not excerpt:
+        return None, None
+    intro = f"所属技术栈：{stack_name}\n" if stack_name else ""
+    messages = [
+        {"role": "system", "content": CHAPTER_TITLE_SYSTEM},
+        {
+            "role": "user",
+            "content": f"<document>\n{intro}{excerpt}\n</document>\n\n{CHAPTER_TITLE_TASK}",
+        },
+    ]
+    data, usage = None, None
+    try:
+        for event in llm.stream_json(
+            messages, max_tokens=200, retries=1, required=("title",), temperature=0.2
+        ):
+            if "data" in event:
+                data, usage = event["data"], event["usage"]
+    except (llm.ModelFormatError, llm.ModelUnavailableError):
+        return None, None
+    value = data.get("title") if data else None
+    if not isinstance(value, str):
+        return None, usage
+    title = _clean_title(value)
+    return (title or None), usage

@@ -576,7 +576,7 @@ export function StackPage() {
         </Card>
 
         {materials.length === 0 ? (
-          <EmptyState title="还没有资料" hint="上传一份资料，系统会自动划分章节" />
+          <EmptyState title="还没有资料" hint="上传一份资料，系统会读取内容并总结成一个知识点章节" />
         ) : (
           materials.map((material) => {
             const status = MATERIAL_STATUS[material.status] ?? { label: material.status, tone: "neutral" };
@@ -608,7 +608,7 @@ export function StackPage() {
                 {draft ? (
                   <div className="space-y-2 rounded-lg bg-slate-50 p-3">
                     <p className="text-xs text-slate-500">
-                      自动划分的章节，可以改名、排序、合并、拆分后确认
+                      系统已把这份资料总结为一个知识点章节，可以改名或拆成多章后确认
                     </p>
                     <ChapterEditor
                       materialId={material.id}
@@ -672,7 +672,7 @@ export function StackPage() {
             ))}
           </Card>
         ) : (
-          <EmptyState title="还没有章节" hint="资料建立索引后会自动生成章节" />
+          <EmptyState title="还没有章节" hint="资料解析并确认章节后，这里会显示学习进度" />
         )}
       </section>
 

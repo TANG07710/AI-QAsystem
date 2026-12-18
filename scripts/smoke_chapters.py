@@ -78,22 +78,23 @@ def main() -> None:
     wait_for(mid, {"awaiting_confirm", "failed"})
 
     auto = client.get(f"/api/materials/{mid}/chapters").json()
-    show("自动划分", auto)
+    show("自动总结", auto)
+    assert len(auto) == 1, f"一份资料只应生成一个知识点章节，实际 {len(auto)} 章"
 
-    edits = [{"title": c["title"], "block_start": c["block_start"], "block_end": c["block_end"]} for c in auto]
-
-    last = edits[-1]
-    first = edits[0]
-    merged = {**edits[0], "block_end": edits[1]["block_end"]}
-    split_a = {**last, "block_end": last["block_start"] + 1}
-    split_b = {"title": "新章节", "block_start": last["block_start"] + 1, "block_end": last["block_end"]}
-    edited = [merged, *edits[2:-1], split_a, split_b]
-
-    reordered = [edited[-1], *edited[:-1]]
+    whole = {
+        "title": auto[0]["title"],
+        "block_start": auto[0]["block_start"],
+        "block_end": auto[0]["block_end"],
+    }
+    cut = whole["block_start"] + max(1, (whole["block_end"] - whole["block_start"]) // 2)
+    reordered = [
+        {"title": "后半部分", "block_start": cut, "block_end": whole["block_end"]},
+        {"title": whole["title"], "block_start": whole["block_start"], "block_end": cut},
+    ]
 
     saved = client.put(f"/api/materials/{mid}/chapters", json={"chapters": reordered})
     saved.raise_for_status()
-    show("合并首两章 + 末章拆分 + 末章移到最前", saved.json())
+    show("拆成两章并调换顺序", saved.json())
 
     invalid = client.put(
         f"/api/materials/{mid}/chapters",

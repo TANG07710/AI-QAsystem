@@ -173,20 +173,19 @@ def main() -> None:
 
     chapters = client.get(f"/api/materials/{material['id']}/chapters").json()
     auto_count = len(chapters)
+    whole = chapters[0]
+    cut = whole["block_start"] + max(1, (whole["block_end"] - whole["block_start"]) // 2)
     edits = [
-        {"title": c["title"], "block_start": c["block_start"], "block_end": c["block_end"]}
-        for c in chapters
+        {"title": "变量与类型（已改名）", "block_start": whole["block_start"], "block_end": cut},
+        {"title": whole["title"], "block_start": cut, "block_end": whole["block_end"]},
     ]
-    edits[0]["title"] = "变量与类型（已改名）"
-    edits[0]["block_end"] = edits[1]["block_end"]
-    del edits[1]
     saved = client.put(
         f"/api/materials/{material['id']}/chapters", json={"chapters": edits}
     ).json()
     record(
         "章节编辑",
-        len(saved) == auto_count - 1 and saved[0]["title"].endswith("已改名）"),
-        f"自动 {auto_count} 章 → 改名 + 合并首两章后 {len(saved)} 章",
+        auto_count == 1 and len(saved) == 2 and saved[0]["title"].endswith("已改名）"),
+        f"自动 {auto_count} 章 → 拆成 {len(saved)} 章并改名",
     )
 
     client.post(f"/api/materials/{material['id']}/index").raise_for_status()

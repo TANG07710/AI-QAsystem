@@ -18,9 +18,6 @@ class Settings(BaseSettings):
     chunk_max_tokens: int = 400
     chunk_overlap_tokens: int = 40
 
-    chapter_window_tokens: int = 800
-    chapter_max_heading_level: int = 2
-
     retrieve_top_k: int = 6
     prompt_chunk_budget: int = 800
 

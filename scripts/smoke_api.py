@@ -99,7 +99,7 @@ def main() -> None:
 
     material = upload(stack["id"], "go.md", MARKDOWN)
     state = wait_for(material["id"], {"awaiting_confirm", "failed"})
-    print(f"\n[标题层级划分] 资料 #{material['id']} 状态 {state['status']} 错误 {state['error']}")
+    print(f"\n[知识点总结] 资料 #{material['id']} 状态 {state['status']} 错误 {state['error']}")
     chapters = show_chapters(material["id"])
 
     edited = [
@@ -131,7 +131,7 @@ def main() -> None:
 
     plain = upload(stack["id"], "plain.txt", "\n\n".join(PLAIN_PARAGRAPHS))
     state = wait_for(plain["id"], {"awaiting_confirm", "failed"})
-    print(f"\n[无标题固定窗口划分] 资料 #{plain['id']} 状态 {state['status']} 错误 {state['error']}")
+    print(f"\n[无标题纯文本] 资料 #{plain['id']} 状态 {state['status']} 错误 {state['error']}")
     show_chapters(plain["id"])
 
     rejected = client.post(

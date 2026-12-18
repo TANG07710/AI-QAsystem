@@ -3,9 +3,9 @@ from pathlib import Path
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.models import Chapter, Chunk, Material, TechStack
+from app.models import Chapter, Chunk, Material, TechStack, UsageLog
 from app.services.analysis import analyze_document
-from app.services.chapterizer import divide_chapters
+from app.services.chapterizer import summarize_title, whole_chapter
 from app.services.chunker import chunk_blocks
 from app.services.embedder import Embedder
 from app.services.parser import ParsedDocument, parse_file, parse_url
@@ -31,17 +31,14 @@ def propose_chapters(
             {"material_id": {"$ne": material.id}},
         ]
     }
-    analysis = analyze_document(
-        document, embedder, stack.name if stack else "", store, material.user_id, where
-    )
+    stack_name = stack.name if stack else ""
+    analysis = analyze_document(document, embedder, stack_name, store, material.user_id, where)
     material.analysis = analysis.as_dict()
 
-    drafts = divide_chapters(
-        document,
-        embedder.count_tokens,
-        settings.chapter_window_tokens,
-        settings.chapter_max_heading_level,
-    )
+    title, usage = summarize_title(document, stack_name)
+    if usage is not None:
+        session.add(UsageLog(user_id=material.user_id, task="chapter", **usage))
+    drafts = whole_chapter(title or document.title or material.title, len(document.blocks))
     session.query(Chapter).filter(Chapter.material_id == material.id).delete()
     chapters = [
         Chapter(

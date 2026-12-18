@@ -66,8 +66,8 @@ def main() -> None:
     )
 
     chapters = client.get(f"/api/materials/{material['id']}/chapters").json()
-    print(f"  章节 {len(chapters)} 个：{[item['title'] for item in chapters][:6]}")
-    assert len(chapters) >= 2, "教程页应划出多个章节"
+    print(f"  章节 {len(chapters)} 个：{[item['title'] for item in chapters]}")
+    assert len(chapters) == 1, "一份资料只应生成一个知识点章节"
 
     client.post(f"/api/materials/{material['id']}/index").raise_for_status()
     for _ in range(240):

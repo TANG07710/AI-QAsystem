@@ -83,7 +83,7 @@ export function StacksPage() {
           <NavIconTile icon={LayersSolid} tone="#7c5cf5" />
           <div>
             <h1 className="text-xl font-semibold">技术栈库</h1>
-            <p className="text-sm text-slate-500">每个技术栈挂自己的资料，章节由资料划分</p>
+            <p className="text-sm text-slate-500">每个技术栈挂自己的资料，一份资料总结为一个知识点章节</p>
           </div>
         </div>
         <Button onClick={() => setCreating((value) => !value)}>
