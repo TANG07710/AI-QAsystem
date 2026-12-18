@@ -37,6 +37,13 @@ const LEVELS = ["基础", "中等", "进阶"];
 
 const NOT_COVERED = "【资料未覆盖】";
 
+const SCOPE_CONFIRM_TEXT =
+  /^(确认|确定|对的?|是的?|没错|没问题|可以|好的?|行|嗯|ok|okay|yes|就这样|开始(出题|吧)?|出题|确认范围)[呀啊吧啦。.!！～~]*$/i;
+
+function isScopeConfirm(text: string) {
+  return SCOPE_CONFIRM_TEXT.test(text.replace(/\s+/g, ""));
+}
+
 function shift(difficulty: string, delta: number): string {
   const index = LEVELS.indexOf(difficulty);
   return LEVELS[Math.min(LEVELS.length - 1, Math.max(0, (index < 0 ? 1 : index) + delta))];
@@ -277,7 +284,23 @@ export function ConversationPage() {
     return captured;
   }
 
+  async function confirmScope() {
+    const final = await streamEvents(
+      `/api/conversations/${id}/scope/confirm`,
+      undefined,
+      onDelta,
+      abortRef.current?.signal,
+    );
+    speakQuestion(final);
+  }
+
   async function voiceMessage(content: string) {
+    if (scoping && scopeReady && isScopeConfirm(content)) {
+      await run("question", async () => {
+        await confirmScope();
+      });
+      return;
+    }
     await run("message", async () => {
       await messageAction(content);
     });
@@ -591,12 +614,18 @@ export function ConversationPage() {
           <div className="flex gap-2">
             <Button
               disabled={!input.trim() || busy !== null}
-              onClick={() =>
+              onClick={() => {
+                const content = input.trim();
+                if (scopeReady && isScopeConfirm(content)) {
+                  void run("question", async () => {
+                    await sendWithRestore(setInput, content, () => confirmScope());
+                  });
+                  return;
+                }
                 void run("message", async () => {
-                  const content = input.trim();
                   await sendWithRestore(setInput, content, () => messageAction(content));
-                })
-              }
+                });
+              }}
             >
               {busy === "message" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
               发送
@@ -607,13 +636,7 @@ export function ConversationPage() {
                 disabled={busy !== null}
                 onClick={() =>
                   void run("question", async () => {
-                    const final = await streamEvents(
-                      `/api/conversations/${id}/scope/confirm`,
-                      undefined,
-                      onDelta,
-                      abortRef.current?.signal,
-                    );
-                    speakQuestion(final);
+                    await confirmScope();
                   })
                 }
               >
