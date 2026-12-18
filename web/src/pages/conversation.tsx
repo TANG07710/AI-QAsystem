@@ -41,6 +41,33 @@ function TypingDots() {
   );
 }
 
+function OpeningStream({ text }: { text: string }) {
+  const [count, setCount] = useState(0);
+  const done = count >= text.length;
+
+  useEffect(() => {
+    setCount(0);
+    const started = performance.now();
+    let timer = 0;
+    const tick = () => {
+      const chars = Math.min(text.length, Math.ceil((performance.now() - started) / 26));
+      setCount(chars);
+      if (chars < text.length) timer = window.setTimeout(tick, 26);
+    };
+    timer = window.setTimeout(tick, 26);
+    return () => window.clearTimeout(timer);
+  }, [text]);
+
+  return (
+    <p>
+      {text.slice(0, count)}
+      {!done ? (
+        <span className="ml-0.5 inline-block h-[1em] w-[2px] translate-y-[2px] animate-pulse rounded bg-slate-400" />
+      ) : null}
+    </p>
+  );
+}
+
 function AssistantBlock({ children }: { children: ReactNode }) {
   return (
     <div className="flex gap-3">
@@ -738,11 +765,13 @@ export function ConversationPage() {
       ) : null}
       {detail && reviewMessages.length === 0 && !pendingUser ? (
         <AssistantBlock>
-          <p>
-            {callMode
-              ? "说说你今天学了什么吧，比如看了哪些内容、哪里还不太明白。猫猫老师会顺着你的话像面试一样追问，帮你把知识点讲清楚，也会时不时出个小测帮你检验。"
-              : "先说说你今天学了什么吧，刚看过的内容或还不太明白的地方都可以。我会顺着你的话帮你理清，也会时不时出个小测帮你检验。"}
-          </p>
+          {callMode ? (
+            <p>
+              说说你今天学了什么吧，比如看了哪些内容、哪里还不太明白。猫猫老师会顺着你的话像面试一样追问，帮你把知识点讲清楚，也会时不时出个小测帮你检验。
+            </p>
+          ) : (
+            <OpeningStream text="先说说你今天学了什么吧，刚看过的内容或还不太明白的地方都可以。我会顺着你的话帮你理清，也会时不时出个小测帮你检验。" />
+          )}
         </AssistantBlock>
       ) : null}
       {reviewMessages.map((message) => renderTextMessage(message))}
