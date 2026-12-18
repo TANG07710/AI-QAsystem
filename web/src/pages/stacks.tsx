@@ -1,6 +1,7 @@
-import { LayoutGrid, Layers, List, Loader2, Plus, Search, Trash2 } from "lucide-react";
+import { LayoutGrid, List, Loader2, Plus, Search, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { LayersSolid, NavIconTile } from "../components/nav-icons";
 import { TechIcon } from "../components/tech-icon";
 import { Badge, Button, Card, EmptyState, Input, Progress } from "../components/ui";
 import { api, type StackProgress, type TechStack } from "../lib/api";
@@ -79,9 +80,7 @@ export function StacksPage() {
     <div className="mx-auto max-w-5xl space-y-6">
       <header className="flex items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-400 to-violet-500 text-white shadow-[0_12px_22px_-14px_rgba(96,165,250,0.95)]">
-            <Layers className="h-5 w-5" />
-          </span>
+          <NavIconTile icon={LayersSolid} tone="#7c5cf5" />
           <div>
             <h1 className="text-xl font-semibold">技术栈库</h1>
             <p className="text-sm text-slate-500">每个技术栈挂自己的资料，章节由资料划分</p>

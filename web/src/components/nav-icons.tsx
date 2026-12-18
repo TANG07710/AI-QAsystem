@@ -1,79 +1,85 @@
-import type { SVGProps } from "react";
+import type { ComponentType, SVGProps } from "react";
+import { cn } from "../lib/cn";
+
+const glyphProps: SVGProps<SVGSVGElement> = {
+  viewBox: "0 0 24 24",
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: 1.9,
+  strokeLinecap: "round",
+  strokeLinejoin: "round",
+  "aria-hidden": true,
+};
 
 export function CompassSolid(props: SVGProps<SVGSVGElement>) {
   return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
-      <circle cx="12" cy="12" r="8.7" fill="currentColor" opacity="0.16" />
-      <path d="m15.7 8.3-2.1 5.3-5.3 2.1 2.1-5.3z" fill="currentColor" />
+    <svg {...glyphProps} {...props}>
+      <circle cx="12" cy="12" r="8.6" />
+      <path d="M15.6 8.4 13.5 13.5 8.4 15.6 10.5 10.5z" fill="currentColor" strokeWidth={1.5} />
     </svg>
   );
 }
 
 export function LayersSolid(props: SVGProps<SVGSVGElement>) {
   return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
-      <path d="m12 3 8.6 4.7-8.6 4.7-8.6-4.7z" fill="currentColor" opacity="0.9" />
-      <path
-        d="m3.4 11.9 8.6 4.7 8.6-4.7"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        opacity="0.5"
-      />
-      <path
-        d="m3.4 16.2 8.6 4.7 8.6-4.7"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        opacity="0.28"
-      />
-    </svg>
-  );
-}
-
-export function UserSolid(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
-      <circle cx="12" cy="12" r="8.7" fill="currentColor" opacity="0.16" />
-      <circle cx="12" cy="9.2" r="3.1" fill="currentColor" opacity="0.9" />
-      <path
-        d="M5.6 18.6c.9-3 3.4-4.6 6.4-4.6s5.5 1.6 6.4 4.6"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
+    <svg {...glyphProps} {...props}>
+      <path d="M12 3.6 20.4 8 12 12.4 3.6 8z" fill="currentColor" fillOpacity={0.16} />
+      <path d="M3.6 12 12 16.4 20.4 12" />
+      <path d="M3.6 16 12 20.4 20.4 16" />
     </svg>
   );
 }
 
 export function HistorySolid(props: SVGProps<SVGSVGElement>) {
   return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
-      <circle cx="12" cy="12" r="8.7" fill="currentColor" opacity="0.16" />
-      <path
-        d="M3.6 12a8.4 8.4 0 1 0 2.8-6.27L3.6 8.2"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M3.4 3.6v4.8h4.8"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M12 7.6v4.8l3.1 1.9"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
+    <svg {...glyphProps} {...props}>
+      <path d="M3.6 12a8.4 8.4 0 1 1 2.5 6" />
+      <path d="M3.4 3.9v5h5" />
+      <path d="M12 7.8V12l3 1.8" />
     </svg>
+  );
+}
+
+export function UserSolid(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...glyphProps} {...props}>
+      <circle cx="12" cy="8.6" r="3.4" />
+      <path d="M5.4 19.2c.9-3.2 3.4-5 6.6-5s5.7 1.8 6.6 5" />
+    </svg>
+  );
+}
+
+export function NavIconTile({
+  icon: Icon,
+  tone,
+  className,
+}: {
+  icon: ComponentType<SVGProps<SVGSVGElement>>;
+  tone: string;
+  className?: string;
+}) {
+  return (
+    <span
+      className={cn(
+        "relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-white/95",
+        className,
+      )}
+      style={{
+        color: tone,
+        background: `radial-gradient(120% 110% at 18% 10%, rgba(255,255,255,0.95) 0%, rgba(255,255,255,0.35) 52%, rgba(255,255,255,0.18) 100%), linear-gradient(160deg, color-mix(in srgb, ${tone} 10%, #ffffff), color-mix(in srgb, ${tone} 20%, #eef3ff))`,
+        boxShadow: `inset 0 1px 0 rgba(255,255,255,0.95), inset 0 -6px 12px color-mix(in srgb, ${tone} 16%, transparent), 0 12px 20px -12px color-mix(in srgb, ${tone} 55%, transparent)`,
+        backdropFilter: "blur(14px) saturate(1.3)",
+        WebkitBackdropFilter: "blur(14px) saturate(1.3)",
+      }}
+    >
+      <i
+        aria-hidden
+        className="pointer-events-none absolute right-[6%] bottom-[8%] h-[42%] w-[42%] rounded-full blur-[4px]"
+        style={{
+          background: `radial-gradient(circle, color-mix(in srgb, ${tone} 45%, transparent) 0%, transparent 70%)`,
+        }}
+      />
+      <Icon className="relative h-[22px] w-[22px]" />
+    </span>
   );
 }

@@ -6,9 +6,9 @@ import {
   Flame,
   Loader2,
   Pencil,
-  UserRound,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { NavIconTile, UserSolid } from "../components/nav-icons";
 import { Button, Card, Input, Textarea } from "../components/ui";
 import { api, type Profile, type ProfileActivity } from "../lib/api";
 import { cn } from "../lib/cn";
@@ -179,9 +179,7 @@ export function ProfilePage() {
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <header className="flex items-center gap-3">
-        <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-[0_12px_22px_-14px_rgba(251,146,60,0.95)]">
-          <UserRound className="h-5 w-5" />
-        </span>
+        <NavIconTile icon={UserSolid} tone="#f59e0b" />
         <div>
           <h1 className="text-xl font-semibold">个人主页</h1>
           <p className="text-sm text-slate-500">和 GitHub 一样，记录你的学习轨迹</p>

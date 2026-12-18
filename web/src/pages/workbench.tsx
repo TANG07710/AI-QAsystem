@@ -1,4 +1,5 @@
-import { Compass, LayoutGrid, List, Plus, Search } from "lucide-react";
+import { LayoutGrid, List, Plus, Search } from "lucide-react";
+import { CompassSolid, NavIconTile } from "../components/nav-icons";
 import type { CSSProperties } from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
@@ -87,9 +88,7 @@ export function WorkbenchPage() {
     <div className="mx-auto max-w-5xl space-y-6">
       <header className="flex items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-400 to-violet-500 text-white shadow-[0_12px_22px_-14px_rgba(96,165,250,0.95)]">
-            <Compass className="h-5 w-5" />
-          </span>
+          <NavIconTile icon={CompassSolid} tone="#4f7cff" />
           <div>
             <h1 className="text-xl font-semibold">学习方向</h1>
             <p className="text-sm text-slate-500">勾选你感兴趣的工种，技术栈可以跨工种共享</p>

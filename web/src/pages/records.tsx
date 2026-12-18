@@ -6,7 +6,6 @@ import {
   ChevronRight,
   CircleHelp,
   ClipboardCheck,
-  History,
   Layers,
   Lightbulb,
   Loader2,
@@ -17,6 +16,7 @@ import type { LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Chip } from "../components/chip";
+import { HistorySolid, NavIconTile } from "../components/nav-icons";
 import { TechIcon } from "../components/tech-icon";
 import { Badge, Button, Card, EmptyState } from "../components/ui";
 import { api, type Conversation, type Evaluation, type TechStack } from "../lib/api";
@@ -262,9 +262,7 @@ export function RecordsPage() {
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <header className="flex items-center gap-3">
-        <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-400 to-violet-500 text-white shadow-[0_12px_22px_-14px_rgba(96,165,250,0.95)]">
-          <History className="h-5 w-5" />
-        </span>
+        <NavIconTile icon={HistorySolid} tone="#0d9488" />
         <div>
           <h1 className="text-xl font-semibold">学习记录</h1>
           <p className="text-sm text-slate-500">对话历史与评估记录</p>
