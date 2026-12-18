@@ -89,6 +89,7 @@ export function RecordsPage() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [dateFilter, setDateFilter] = useState(() => localDayKey(new Date()));
   const dateInputRef = useRef<HTMLInputElement>(null);
+  const [selecting, setSelecting] = useState(false);
   const [selectedConversations, setSelectedConversations] = useState<Set<number>>(new Set());
   const [selectedEvaluations, setSelectedEvaluations] = useState<Set<number>>(new Set());
 
@@ -161,6 +162,11 @@ export function RecordsPage() {
     setSelectedEvaluations(new Set());
   }
 
+  function exitSelection() {
+    clearSelection();
+    setSelecting(false);
+  }
+
   function toggleConversation(id: number) {
     setSelectedConversations((prev) => {
       const next = new Set(prev);
@@ -222,7 +228,7 @@ export function RecordsPage() {
         const evaluationSet = new Set(evaluationIds);
         setConversations((items) => items.filter((item) => !conversationSet.has(item.id)));
         setEvaluations((items) => items.filter((item) => !evaluationSet.has(item.id)));
-        clearSelection();
+        exitSelection();
       }
       setPendingDelete(null);
     } catch (exc) {
@@ -308,7 +314,7 @@ export function RecordsPage() {
                 onChange={(event) => {
                   if (!event.target.value) return;
                   setDateFilter(event.target.value);
-                  clearSelection();
+                  exitSelection();
                 }}
                 className="pointer-events-none absolute left-0 top-full h-px w-px opacity-0"
                 tabIndex={-1}
@@ -319,7 +325,7 @@ export function RecordsPage() {
                   className="text-xs text-slate-400 hover:text-slate-700 hover:underline"
                   onClick={() => {
                     setDateFilter("");
-                    clearSelection();
+                    exitSelection();
                   }}
                 >
                   显示全部
@@ -327,47 +333,56 @@ export function RecordsPage() {
               ) : null}
             </div>
           </div>
-          {!loading && totalCount > 0 ? (
-            <div className="flex flex-wrap items-center gap-2">
-              {visibleCount > 0 ? (
-                <Button variant="secondary" size="sm" onClick={toggleSelectAll}>
-                  {allSelected ? "取消全选" : `全选（${visibleCount}）`}
-                </Button>
-              ) : null}
-              {selectedCount > 0 ? (
+          {!loading && totalCount > 0 && visibleCount > 0 ? (
+            selecting ? (
+              <div className="flex flex-wrap items-center gap-2">
+                {visibleCount > 0 ? (
+                  <Button variant="secondary" size="sm" onClick={toggleSelectAll}>
+                    {allSelected ? "取消全选" : `全选（${visibleCount}）`}
+                  </Button>
+                ) : null}
+                {selectedCount > 0 ? (
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    onClick={() => {
+                      setDeleteError(null);
+                      setPendingDelete({
+                        kind: "selected",
+                        conversationIds: selectedConversationIds,
+                        evaluationIds: selectedEvaluationIds,
+                      });
+                    }}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    删除所选（{selectedCount}）
+                  </Button>
+                ) : null}
                 <Button
-                  variant="danger"
+                  variant="secondary"
                   size="sm"
+                  className="text-rose-600 hover:border-rose-200 hover:bg-rose-50"
                   onClick={() => {
                     setDeleteError(null);
                     setPendingDelete({
-                      kind: "selected",
-                      conversationIds: selectedConversationIds,
-                      evaluationIds: selectedEvaluationIds,
+                      kind: "all",
+                      conversationIds: conversations.map((conversation) => conversation.id),
+                      evaluationIds: evaluations.map((evaluation) => evaluation.id),
                     });
                   }}
                 >
                   <Trash2 className="h-4 w-4" />
-                  删除所选（{selectedCount}）
+                  清空全部
                 </Button>
-              ) : null}
-              <Button
-                variant="secondary"
-                size="sm"
-                className="text-rose-600 hover:border-rose-200 hover:bg-rose-50"
-                onClick={() => {
-                  setDeleteError(null);
-                  setPendingDelete({
-                    kind: "all",
-                    conversationIds: conversations.map((conversation) => conversation.id),
-                    evaluationIds: evaluations.map((evaluation) => evaluation.id),
-                  });
-                }}
-              >
-                <Trash2 className="h-4 w-4" />
-                清空全部
+                <Button variant="secondary" size="sm" onClick={exitSelection}>
+                  完成
+                </Button>
+              </div>
+            ) : (
+              <Button variant="secondary" size="sm" onClick={() => setSelecting(true)}>
+                选择
               </Button>
-            </div>
+            )
           ) : null}
         </div>
         {loading ? (
@@ -392,13 +407,15 @@ export function RecordsPage() {
                     checked ? "border-slate-400 ring-2 ring-slate-900/10" : "border-white/90",
                   )}
                 >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    aria-label={`选择对话：${conversation.title || "未命名对话"}`}
-                    className="h-4 w-4 shrink-0 cursor-pointer accent-slate-900"
-                    onChange={() => toggleConversation(conversation.id)}
-                  />
+                  {selecting ? (
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      aria-label={`选择对话：${conversation.title || "未命名对话"}`}
+                      className="h-4 w-4 shrink-0 cursor-pointer accent-slate-900"
+                      onChange={() => toggleConversation(conversation.id)}
+                    />
+                  ) : null}
                   <Link
                     to={`/records/${conversation.id}`}
                     className="flex min-w-0 flex-1 items-center gap-4"
@@ -489,13 +506,15 @@ export function RecordsPage() {
                 )}
               >
                 <div className="flex items-start gap-4 p-5">
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    aria-label={`选择评估：${stackName(evaluation.tech_stack_id)} · ${scopeText}`}
-                    className="mt-2 h-4 w-4 shrink-0 cursor-pointer accent-slate-900"
-                    onChange={() => toggleEvaluation(evaluation.id)}
-                  />
+                  {selecting ? (
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      aria-label={`选择评估：${stackName(evaluation.tech_stack_id)} · ${scopeText}`}
+                      className="mt-2 h-4 w-4 shrink-0 cursor-pointer accent-slate-900"
+                      onChange={() => toggleEvaluation(evaluation.id)}
+                    />
+                  ) : null}
                   <TechIcon
                     name={stack?.name ?? `#${evaluation.tech_stack_id}`}
                     icon={stack?.icon}
