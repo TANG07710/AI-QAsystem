@@ -5,6 +5,7 @@ import { EvaluationCard } from "../components/evaluation-card";
 import { CallStage } from "../components/call-stage";
 import { ChatText } from "../components/chat-text";
 import { UserAvatar } from "../components/user-avatar";
+import { VoiceBars } from "../components/voice-bars";
 import { Badge, Button } from "../components/ui";
 import { cn } from "../lib/cn";
 import {
@@ -913,7 +914,10 @@ export function ConversationPage() {
         className="max-h-[180px] w-full resize-none bg-transparent text-[15px] leading-6 text-slate-800 outline-none placeholder:text-slate-400"
       />
       <div className="mt-1.5 flex items-center justify-between gap-2">
-        <span className="truncate text-xs text-slate-400">{busyHint}</span>
+        <div className="flex min-w-0 items-center gap-2 text-xs text-slate-400">
+          {!callMode && micOn ? <VoiceBars className="shrink-0" /> : null}
+          <span className="truncate">{busyHint}</span>
+        </div>
         <div className="flex shrink-0 items-center gap-2">
           {!callMode ? (
             <button

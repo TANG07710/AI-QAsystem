@@ -1,5 +1,8 @@
 export type MicState = "off" | "listening" | "speech";
 
+/** 麦克风实时输入电平（0~1），录音跳动条直接订阅它，不走 React 状态避免整页重渲染。 */
+export const inputLevel = { value: 0 };
+
 interface LiveCallbacks {
   onState?: (state: MicState) => void;
   onSpeechStart?: () => void;
@@ -140,6 +143,7 @@ export class LiveListener {
     this.context = null;
     this.processor = null;
     this.gain = null;
+    inputLevel.value = 0;
     this.setState("off");
   }
 
@@ -153,6 +157,7 @@ export class LiveListener {
     let sum = 0;
     for (let index = 0; index < frame.length; index += 1) sum += frame[index] * frame[index];
     const rms = Math.sqrt(sum / frame.length);
+    inputLevel.value = Math.min(1, rms / 0.12);
     const onset = this.speaking ? 0.03 : 0.014;
     const release = this.speaking ? 0.02 : 0.009;
 

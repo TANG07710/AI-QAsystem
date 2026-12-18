@@ -13,6 +13,7 @@ import type { RefObject } from "react";
 import { cn } from "../lib/cn";
 import type { PlayState, Voice } from "../lib/speech";
 import { OrbAvatar } from "./orb-avatar";
+import { VoiceBars } from "./voice-bars";
 
 type RecorderState = "idle" | "recording" | "transcribing";
 
@@ -142,6 +143,7 @@ export function CallStage({
         <p className={cn("mt-2 text-sm font-medium", active ? "text-orange-500" : "text-slate-400")}>
           {status}
         </p>
+        {micOn ? <VoiceBars count={32} className="mt-3" /> : null}
         {recorderState === "recording" && liveText ? (
           <p className="mt-1 line-clamp-2 max-w-md px-6 text-center text-xs text-slate-500">
             {liveText}
