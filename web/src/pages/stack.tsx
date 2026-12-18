@@ -724,14 +724,9 @@ export function StackPage() {
             onClick={(event) => event.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
-              <div>
-                <h2 id="join-job-type-title" className="text-base font-semibold">
-                  添加到工种
-                </h2>
-                <p className="mt-1 text-sm text-slate-500">
-                  可一次多选，把「{stack?.name}」加入选中的工种
-                </p>
-              </div>
+              <h2 id="join-job-type-title" className="text-base font-semibold">
+                添加到工种
+              </h2>
               <button
                 type="button"
                 className="rounded-full p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600 disabled:opacity-50"
