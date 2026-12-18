@@ -298,7 +298,6 @@ export function ProfilePage() {
       <p className="mt-0.5 text-sm text-slate-500">
         {formatJoined(profile.joined_at)} 加入
       </p>
-      <p className="mt-1 text-xs text-slate-400">昵称和头像在首次 GitHub 登录时导入，可在这里改</p>
     </div>
   );
 
@@ -329,10 +328,7 @@ export function ProfilePage() {
       <header className="flex items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <NavIconTile icon={UserSolid} tone="#f59e0b" />
-          <div>
-            <h1 className="text-xl font-semibold">个人主页</h1>
-            <p className="text-sm text-slate-500">和 GitHub 一样，记录你的学习轨迹</p>
-          </div>
+          <h1 className="text-xl font-semibold">个人主页</h1>
         </div>
         <Button
           variant="secondary"
