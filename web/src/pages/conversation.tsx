@@ -589,7 +589,7 @@ export function ConversationPage() {
     ? "正在加载页面…"
     : busy
       ? "鸭鸭老师正在思考…"
-      : "直接说出你的问题，或聊聊你学到的内容";
+      : "说说你今天学了什么";
   const lastAssistant =
     detail?.messages.filter((message) => message.role === "assistant" && message.kind === "text").at(-1)
       ?.content ?? "";
@@ -631,8 +631,8 @@ export function ConversationPage() {
     text.startsWith(NOT_COVERED) ? text.slice(NOT_COVERED.length).trimStart() : text;
 
   const composerPlaceholder = callMode
-    ? "直接说出或输入你的问题…"
-    : "和鸭鸭老师聊聊你学到的内容…";
+    ? "说说你今天学了什么…"
+    : "聊聊你今天学了什么…";
 
   const busyHint =
     busy === "message"
@@ -740,8 +740,8 @@ export function ConversationPage() {
         <AssistantBlock>
           <p>
             {callMode
-              ? "直接说出你的问题或想法吧。可以问概念、说说你学到了哪儿，鸭鸭老师会像面试一样和你聊，并时不时出个小测帮你检验。"
-              : "我们来聊聊你学过的内容吧。可以直接问我概念、说说你学到了哪儿，我也会时不时出个小测帮你检验。"}
+              ? "说说你今天学了什么吧，比如看了哪些内容、哪里还不太明白。鸭鸭老师会顺着你的话像面试一样追问，帮你把知识点讲清楚，也会时不时出个小测帮你检验。"
+              : "先说说你今天学了什么吧，刚看过的内容或还不太明白的地方都可以。我会顺着你的话帮你理清，也会时不时出个小测帮你检验。"}
           </p>
         </AssistantBlock>
       ) : null}
