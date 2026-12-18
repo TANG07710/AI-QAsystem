@@ -109,18 +109,28 @@ export function splitSentences(text: string): string[] {
   );
 }
 
+export type SpeechCaption = { id: number; text: string; done: boolean };
+
+type QueueItem = {
+  text: string;
+  caption: string;
+  audio: Promise<Blob | null> | null;
+};
+
 export class VoicePlayer {
-  private queue: string[] = [];
+  private queue: QueueItem[] = [];
   private voice = "vivian";
   private audio: HTMLAudioElement | null = null;
   private context: AudioContext | null = null;
   private analyser: AnalyserNode | null = null;
   private frame = 0;
   private generation = 0;
+  private captionSeq = 0;
   private pumping = false;
 
   onStateChange: (state: PlayState) => void = () => {};
   onLevel: (level: number) => void = () => {};
+  onCaption: (caption: SpeechCaption) => void = () => {};
 
   get busy(): boolean {
     return this.queue.length > 0 || this.audio !== null;
@@ -133,11 +143,21 @@ export class VoicePlayer {
   }
 
   /** 追加朗读文本：播放中调用会续在后面，不会打断当前句子。 */
-  enqueue(text: string, voice: string): void {
+  enqueue(text: string, voice: string, caption?: string): void {
     const sentences = splitSentences(text);
     if (sentences.length === 0) return;
+    const captions =
+      caption !== undefined && sentences.length === 1 ? [caption] : sentences;
     this.voice = voice;
-    this.queue.push(...sentences);
+    this.queue.push(
+      ...sentences.map((sentence, index) => ({
+        text: sentence,
+        caption: captions[index] ?? sentence,
+        audio: null,
+      })),
+    );
+    // 一进队列就开始合成，播放当前句时下一句已经备好，避免句间长时间空等。
+    this.prefetchAhead();
     if (!this.pumping) {
       this.generation += 1;
       const mine = this.generation;
@@ -147,20 +167,23 @@ export class VoicePlayer {
     }
   }
 
+  private prefetchAhead(count = 2): void {
+    for (const item of this.queue.slice(0, count)) {
+      if (!item.audio) item.audio = this.fetchSentence(item.text);
+    }
+  }
+
   private async pump(mine: number): Promise<void> {
     try {
-      let upcoming: Promise<Blob | null> | null =
-        this.queue.length > 0 ? this.fetchSentence(this.queue.shift()!) : null;
       while (mine === this.generation) {
-        if (!upcoming) {
-          if (this.queue.length === 0) break;
-          upcoming = this.fetchSentence(this.queue.shift()!);
-        }
-        const awaiting = upcoming;
-        upcoming = this.queue.length > 0 ? this.fetchSentence(this.queue.shift()!) : null;
-        const blob = await awaiting;
+        if (this.queue.length === 0) break;
+        this.prefetchAhead();
+        const item = this.queue.shift()!;
+        const pending = item.audio ?? this.fetchSentence(item.text);
+        this.prefetchAhead();
+        const blob = await pending;
         if (mine !== this.generation) return;
-        if (blob) await this.play(blob, mine);
+        if (blob) await this.play(blob, item.caption, mine);
       }
       if (mine === this.generation) {
         this.onStateChange("idle");
@@ -197,7 +220,7 @@ export class VoicePlayer {
     }
   }
 
-  private play(blob: Blob, mine: number): Promise<void> {
+  private play(blob: Blob, caption: string, mine: number): Promise<void> {
     return new Promise((resolve) => {
       const url = URL.createObjectURL(blob);
       const audio = new Audio(url);
@@ -206,7 +229,22 @@ export class VoicePlayer {
       this.audio = audio;
       this.onStateChange("speaking");
       this.attachAnalyser(audio);
+      const id = ++this.captionSeq;
+      const text = caption.trim();
+      const emit = (ratio: number) => {
+        if (!text || mine !== this.generation) return;
+        const count = Math.max(1, Math.min(text.length, Math.ceil(text.length * ratio)));
+        this.onCaption({ id, text: text.slice(0, count), done: ratio >= 1 });
+      };
+      // 文本随朗读进度逐字显露，避免整段字幕先于声音出现。
+      emit(0.12);
+      audio.ontimeupdate = () => {
+        if (Number.isFinite(audio.duration) && audio.duration > 0) {
+          emit(Math.min(1, audio.currentTime / audio.duration));
+        }
+      };
       const done = () => {
+        emit(1);
         URL.revokeObjectURL(url);
         if (this.audio === audio) this.audio = null;
         resolve();

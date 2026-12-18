@@ -134,6 +134,7 @@ export function ConversationPage() {
     "idle" | "starting" | "recording" | "transcribing"
   >("idle");
   const [callMode, setCallMode] = useState(false);
+  const [voiceCaptions, setVoiceCaptions] = useState<CaptionEntry[]>([]);
   const [panelOpen, setPanelOpen] = useState(true);
   const [callSeconds, setCallSeconds] = useState(0);
   const [cameraOn, setCameraOn] = useState(false);
@@ -180,6 +181,16 @@ export function ConversationPage() {
     const player = new VoicePlayer();
     player.onStateChange = setPlayState;
     player.onLevel = (value) => levelBus.emit(value);
+    player.onCaption = (caption) => {
+      const id = `voice-${caption.id}`;
+      setVoiceCaptions((current) => {
+        const last = current.at(-1);
+        if (last?.id === id) {
+          return [...current.slice(0, -1), { ...last, text: caption.text }];
+        }
+        return [...current.slice(-2), { id, role: "assistant", text: caption.text }];
+      });
+    };
     playerRef.current = player;
     const listener = new LiveListener({
       onState: (state) => {
@@ -252,6 +263,10 @@ export function ConversationPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    setVoiceCaptions([]);
+  }, [id]);
 
   useEffect(() => {
     void currentUser().then(setUser).catch(() => {});
@@ -345,7 +360,10 @@ export function ConversationPage() {
     const streamer = new SentenceStreamer((sentence) => {
       if (!speechEnabledRef.current || !callModeRef.current) return;
       const spoken = sentence.replace(/【小测】/g, "小测题，").replace(/\*\*/g, "");
-      if (spoken.trim()) playerRef.current?.enqueue(spoken, voiceRef.current);
+      if (spoken.trim()) {
+        const display = cleanCaptionText(sentence);
+        playerRef.current?.enqueue(spoken, voiceRef.current, display || undefined);
+      }
     });
     await streamEvents(
       `/api/conversations/${id}/chat`,
@@ -650,44 +668,23 @@ export function ConversationPage() {
         : micOn
           ? "说说你今天学了什么"
           : "已暂停聆听";
+  // 底部语音字幕只放猫猫老师正在说的话，跟随朗读进度逐字出现，不提前显示整段文本。
   const captionItems: CaptionEntry[] = [];
-  if (callMode && !hasTextMessages) {
-    captionItems.push({ id: "greeting", role: "assistant", text: CALL_GREETING });
-  }
-  const captionOffset = Math.max(0, textMessages.length - 6);
-  for (const [i, message] of textMessages.slice(-6).entries()) {
-    const text = cleanCaptionText(message.content);
-    if (text) {
-      captionItems.push({
-        id: `msg-${captionOffset + i}`,
-        role: message.role === "user" ? "user" : "assistant",
-        text,
-      });
+  if (callMode) {
+    let base: CaptionEntry | null = null;
+    if (!hasTextMessages) {
+      base = { id: "greeting", role: "assistant", text: CALL_GREETING };
+    } else {
+      const lastAssistant = [...textMessages]
+        .reverse()
+        .find((message) => message.role === "assistant");
+      const baseText = lastAssistant ? cleanCaptionText(lastAssistant.content) : "";
+      if (lastAssistant && baseText) {
+        base = { id: `last-${lastAssistant.id}`, role: "assistant", text: baseText };
+      }
     }
-  }
-  const pendingText = pendingUser ? cleanCaptionText(pendingUser) : "";
-  const streamCaption = busy === "message" ? cleanCaptionText(streamText) : "";
-  const lastCaption = captionItems.at(-1);
-  const streamPersisted =
-    Boolean(streamCaption) &&
-    lastCaption?.role === "assistant" &&
-    lastCaption.text === streamCaption;
-  const pendingTail = streamPersisted ? captionItems.at(-2) : lastCaption;
-  const pendingPersisted =
-    Boolean(pendingText) &&
-    pendingTail?.role === "user" &&
-    pendingTail.text === pendingText;
-  let nextCaptionIndex = textMessages.length;
-  if (pendingText && !pendingPersisted) {
-    captionItems.push({ id: `msg-${nextCaptionIndex}`, role: "user", text: pendingText });
-    nextCaptionIndex += 1;
-  }
-  if (streamCaption && !streamPersisted) {
-    captionItems.push({
-      id: `msg-${nextCaptionIndex}`,
-      role: "assistant",
-      text: streamCaption,
-    });
+    if (base) captionItems.push(base);
+    captionItems.push(...voiceCaptions);
   }
 
   function submitInput() {
