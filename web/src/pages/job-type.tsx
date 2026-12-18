@@ -239,7 +239,7 @@ export function JobTypePage() {
                     </span>
                   </span>
                   <span className="mt-1 block text-sm leading-relaxed text-slate-500">
-                    通话练习：说出你这次学了什么，鸭鸭老师现场提问、倾听并追问，像一次真实的面试。
+                    通话练习：说出你这次学了什么，猫猫老师现场提问、倾听并追问，像一次真实的面试。
                   </span>
                 </span>
                 <ArrowRight className="mt-2 h-4 w-4 shrink-0 text-orange-400" />
@@ -261,7 +261,7 @@ export function JobTypePage() {
                 <span className="min-w-0 flex-1">
                   <span className="block text-base font-semibold text-slate-900">文字对话</span>
                   <span className="mt-1 block text-sm leading-relaxed text-slate-500">
-                    文字练习：同样是面试式问答，只是改用打字聊天。鸭鸭老师随时追问、点评，方便慢慢组织思路。
+                    文字练习：同样是面试式问答，只是改用打字聊天。猫猫老师随时追问、点评，方便慢慢组织思路。
                   </span>
                 </span>
                 <ArrowRight className="mt-2 h-4 w-4 shrink-0 text-slate-300" />

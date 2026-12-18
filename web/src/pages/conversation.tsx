@@ -588,7 +588,7 @@ export function ConversationPage() {
   const statusHint = !detail
     ? "正在加载页面…"
     : busy
-      ? "鸭鸭老师正在思考…"
+      ? "猫猫老师正在思考…"
       : "说说你今天学了什么";
   const lastAssistant =
     detail?.messages.filter((message) => message.role === "assistant" && message.kind === "text").at(-1)
@@ -636,7 +636,7 @@ export function ConversationPage() {
 
   const busyHint =
     busy === "message"
-      ? "鸭鸭老师正在回复…"
+      ? "猫猫老师正在回复…"
       : !callMode && dictationState !== "idle"
         ? dictationState === "starting"
           ? "正在打开麦克风…"
@@ -740,7 +740,7 @@ export function ConversationPage() {
         <AssistantBlock>
           <p>
             {callMode
-              ? "说说你今天学了什么吧，比如看了哪些内容、哪里还不太明白。鸭鸭老师会顺着你的话像面试一样追问，帮你把知识点讲清楚，也会时不时出个小测帮你检验。"
+              ? "说说你今天学了什么吧，比如看了哪些内容、哪里还不太明白。猫猫老师会顺着你的话像面试一样追问，帮你把知识点讲清楚，也会时不时出个小测帮你检验。"
               : "先说说你今天学了什么吧，刚看过的内容或还不太明白的地方都可以。我会顺着你的话帮你理清，也会时不时出个小测帮你检验。"}
           </p>
         </AssistantBlock>
@@ -766,7 +766,7 @@ export function ConversationPage() {
                 <p className="truncate text-sm font-semibold text-slate-800">
                   {detail?.conversation.title || "对话"}
                 </p>
-                <p className="text-xs text-slate-400">鸭鸭老师 · 对话式复习</p>
+                <p className="text-xs text-slate-400">猫猫老师 · 对话式复习</p>
               </div>
               <button
                 type="button"
@@ -873,7 +873,7 @@ export function ConversationPage() {
         </button>
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-lg font-semibold">{detail?.conversation.title || "对话"}</h1>
-          <p className="truncate text-xs text-slate-500">鸭鸭老师 · 对话式复习</p>
+          <p className="truncate text-xs text-slate-500">猫猫老师 · 对话式复习</p>
         </div>
       </header>
 

@@ -28,7 +28,7 @@ def _migrate() -> None:
 # 启动时把库升级到最新结构，替代原来只建缺失表的 create_all，避免新增字段时旧库 500。
 _migrate()
 
-app = FastAPI(title="鸭鸭学习助手")
+app = FastAPI(title="猫猫学习助手")
 app.include_router(auth.router)
 app.include_router(job_types.router)
 app.include_router(tech_stacks.router)

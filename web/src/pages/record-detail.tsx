@@ -197,7 +197,7 @@ export function RecordDetailPage() {
       <Card className="space-y-3">
         <Textarea
           rows={2}
-          placeholder="继续和鸭鸭老师聊聊…"
+          placeholder="继续和猫猫老师聊聊…"
           value={input}
           onChange={(event) => setInput(event.target.value)}
           onKeyDown={(event) => {

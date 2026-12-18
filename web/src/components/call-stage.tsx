@@ -105,8 +105,8 @@ export function CallStage({
 
       <div className="relative flex items-start justify-between gap-3 px-4 pb-2 pt-4">
         <div className="min-w-0">
-          <p className="truncate text-base font-semibold text-slate-900">鸭鸭老师</p>
-          <p className="truncate text-xs text-slate-500">鸭鸭学习助手 · 技术导师</p>
+          <p className="truncate text-base font-semibold text-slate-900">猫猫老师</p>
+          <p className="truncate text-xs text-slate-500">猫猫学习助手 · 技术导师</p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <button
@@ -138,7 +138,7 @@ export function CallStage({
 
       <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center px-6">
         <OrbAvatar speaking={speaking} reflection className="h-40 w-40 shrink-0 sm:h-56 sm:w-56" />
-        <p className="mt-4 text-lg font-semibold text-slate-900">鸭鸭老师</p>
+        <p className="mt-4 text-lg font-semibold text-slate-900">猫猫老师</p>
         <p className="mt-0.5 text-xs text-slate-500">技术导师</p>
         <p className={cn("mt-2 text-sm font-medium", active ? "text-orange-500" : "text-slate-400")}>
           {status}
@@ -194,7 +194,7 @@ export function CallStage({
 
       {caption ? (
         <p className="glass-panel relative mx-auto mb-2 line-clamp-3 max-w-2xl rounded-2xl px-5 py-2.5 text-center text-sm leading-relaxed text-slate-700">
-          <span className="font-medium text-orange-500">鸭鸭老师：</span>
+          <span className="font-medium text-orange-500">猫猫老师：</span>
           {caption}
         </p>
       ) : null}
