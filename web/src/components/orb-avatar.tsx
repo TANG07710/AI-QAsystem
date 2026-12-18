@@ -8,11 +8,11 @@ interface OrbAvatarProps {
   reflection?: boolean;
 }
 
-/** Siri 风格动态光球：深色玻璃壳 + 内部流体色团 + 白色核心，说话时加速旋转并扩散光波。 */
+/** 液态星云光球：无硬边界，青→蓝→紫→粉的发光流体缓慢变形，说话时加速扩散光波。 */
 export function OrbAvatar({ speaking, className, reflection = false }: OrbAvatarProps) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const haloRef = useRef<HTMLDivElement | null>(null);
-  const fluidRef = useRef<HTMLDivElement | null>(null);
+  const blobRef = useRef<HTMLDivElement | null>(null);
   const coreRef = useRef<HTMLDivElement | null>(null);
   const wavesRef = useRef<HTMLDivElement | null>(null);
   const speakingRef = useRef(speaking);
@@ -36,15 +36,16 @@ export function OrbAvatar({ speaking, className, reflection = false }: OrbAvatar
       const next = current + (goal - current) * (goal > current ? 0.32 : 0.1);
       smoothed.current = next < 0.003 && goal === 0 ? 0 : next;
       const level = smoothed.current;
-      if (wrapRef.current) wrapRef.current.style.transform = `scale(${1 + level * 0.13})`;
+      if (wrapRef.current) wrapRef.current.style.transform = `scale(${1 + level * 0.16})`;
       if (haloRef.current) {
-        haloRef.current.style.opacity = String(0.5 + Math.min(0.42, level * 0.85));
-        haloRef.current.style.transform = `scale(${1 + level * 0.24})`;
+        haloRef.current.style.opacity = String(0.55 + Math.min(0.4, level * 0.8));
+        haloRef.current.style.transform = `scale(${1 + level * 0.22})`;
       }
-      if (fluidRef.current) fluidRef.current.style.transform = `scale(${1 + level * 0.14})`;
+      if (blobRef.current) {
+        blobRef.current.style.filter = `blur(3px) saturate(${(1.1 + level * 0.3).toFixed(2)})`;
+      }
       if (coreRef.current) {
-        coreRef.current.style.opacity = String(0.75 + Math.min(0.25, level * 0.6));
-        coreRef.current.style.boxShadow = `0 0 ${30 + level * 46}px ${14 + level * 26}px rgba(190,225,255,${0.4 + level * 0.35})`;
+        coreRef.current.style.opacity = String(0.7 + Math.min(0.3, level * 0.55));
       }
       if (wavesRef.current) {
         wavesRef.current.style.opacity = String(
@@ -62,11 +63,11 @@ export function OrbAvatar({ speaking, className, reflection = false }: OrbAvatar
       <div
         ref={haloRef}
         aria-hidden
-        className="absolute -inset-[24%] rounded-full blur-3xl"
+        className="absolute -inset-[22%] rounded-full blur-3xl"
         style={{
           background:
-            "radial-gradient(circle at 50% 46%, rgba(125,185,255,0.55) 0%, rgba(160,120,255,0.38) 38%, rgba(90,220,205,0.2) 62%, rgba(160,120,255,0) 78%)",
-          opacity: 0.5,
+            "radial-gradient(circle at 50% 48%, rgba(98,190,255,0.62) 0%, rgba(150,120,255,0.5) 40%, rgba(255,126,214,0.34) 64%, rgba(255,126,214,0) 80%)",
+          opacity: 0.55,
           willChange: "opacity, transform",
         }}
       />
@@ -85,87 +86,57 @@ export function OrbAvatar({ speaking, className, reflection = false }: OrbAvatar
       <div
         ref={wrapRef}
         className={cn(
-          "absolute inset-0 rounded-full",
+          "absolute inset-0",
           speaking ? "animate-[orb-pulse_2.4s_ease-in-out_infinite]" : "animate-[orb-breathe_6s_ease-in-out_infinite]",
         )}
         style={{ willChange: "transform" }}
       >
         <div
-          className="absolute inset-0 isolate overflow-hidden rounded-full border border-white/20"
+          ref={blobRef}
+          aria-hidden
+          className="absolute inset-[3%] animate-[liquid-blob_9s_ease-in-out_infinite_alternate]"
+          style={{
+            animationDuration: speaking ? "3.6s" : "9s",
+            borderRadius: "44% 56% 62% 38% / 48% 42% 58% 52%",
+            background: "linear-gradient(140deg, #63e2ff 0%, #6c8cff 28%, #a468ff 54%, #ff7bd4 78%, #ffb2e8 100%)",
+            boxShadow:
+              "inset 0 0 36px rgba(255,255,255,0.55), 0 0 44px rgba(140,150,255,0.45)",
+            filter: "blur(3px) saturate(1.1)",
+            willChange: "border-radius, transform, filter",
+          }}
+        />
+
+        <div
+          aria-hidden
+          className="absolute bottom-[12%] left-[6%] h-[38%] w-[38%] animate-[orb-blob-a_9s_ease-in-out_infinite] rounded-full"
+          style={{
+            animationDuration: speaking ? "4.5s" : "9s",
+            background: "radial-gradient(circle, rgba(90,255,220,0.72), rgba(90,255,220,0) 68%)",
+            filter: "blur(9px)",
+          }}
+        />
+
+        <div
+          ref={coreRef}
+          aria-hidden
+          className="absolute left-1/2 top-1/2 h-[36%] w-[36%] -translate-x-1/2 -translate-y-1/2 rounded-full"
           style={{
             background:
-              "radial-gradient(circle at 32% 24%, #36436f 0%, #1d2646 38%, #0d1328 72%, #070a16 100%)",
-            boxShadow:
-              "inset 0 1px 1px rgba(255,255,255,0.32), inset 10px 14px 30px rgba(122,152,255,0.1), inset -16px -20px 40px rgba(2,4,12,0.7), 0 26px 60px -18px rgba(38,48,104,0.5)",
+              "radial-gradient(circle at 44% 42%, rgba(255,255,255,0.95) 0%, rgba(255,255,255,0.42) 38%, rgba(255,255,255,0) 70%)",
+            filter: "blur(7px)",
+            animation: speaking ? "orb-core 2.2s ease-in-out infinite" : "orb-core 5.5s ease-in-out infinite",
+            willChange: "opacity",
           }}
-        >
-          <div ref={fluidRef} className="absolute inset-0" style={{ willChange: "transform" }}>
-            <div
-              aria-hidden
-              className={cn(
-                "absolute -inset-[18%] mix-blend-screen",
-                speaking ? "animate-[orb-swirl_9s_linear_infinite]" : "animate-[orb-swirl_28s_linear_infinite]",
-              )}
-              style={{ filter: "blur(16px)" }}
-            >
-              <span
-                className={cn("orb-blob", speaking ? "animate-[orb-blob-a_6s_ease-in-out_infinite]" : "animate-[orb-blob-a_13s_ease-in-out_infinite]")}
-                style={{ left: "4%", top: "2%", background: "radial-gradient(circle, rgba(70,190,255,0.95), rgba(70,190,255,0) 68%)" }}
-              />
-              <span
-                className={cn("orb-blob", speaking ? "animate-[orb-blob-b_8s_ease-in-out_infinite]" : "animate-[orb-blob-b_17s_ease-in-out_infinite]")}
-                style={{ left: "42%", top: "-2%", background: "radial-gradient(circle, rgba(168,110,255,0.95), rgba(168,110,255,0) 68%)" }}
-              />
-              <span
-                className={cn("orb-blob", speaking ? "animate-[orb-blob-c_7s_ease-in-out_infinite]" : "animate-[orb-blob-c_15s_ease-in-out_infinite]")}
-                style={{ left: "6%", top: "40%", background: "radial-gradient(circle, rgba(238,116,222,0.85), rgba(238,116,222,0) 70%)" }}
-              />
-              <span
-                className={cn("orb-blob", speaking ? "animate-[orb-blob-d_9s_ease-in-out_infinite]" : "animate-[orb-blob-d_19s_ease-in-out_infinite]")}
-                style={{ left: "40%", top: "44%", background: "radial-gradient(circle, rgba(64,224,190,0.85), rgba(64,224,190,0) 70%)" }}
-              />
-            </div>
+        />
 
-            <div
-              aria-hidden
-              className={cn(
-                "absolute -inset-[30%] mix-blend-screen",
-                speaking ? "animate-[orb-swirl_5.5s_linear_infinite]" : "animate-[orb-swirl_36s_linear_infinite]",
-              )}
-              style={{
-                background:
-                  "conic-gradient(from 0deg, rgba(120,200,255,0) 0deg, rgba(120,200,255,0.4) 55deg, rgba(120,200,255,0) 120deg, rgba(220,130,255,0.38) 190deg, rgba(220,130,255,0) 250deg, rgba(90,230,200,0.35) 310deg, rgba(90,230,200,0) 360deg)",
-                filter: "blur(20px)",
-              }}
-            />
-          </div>
-
-          <div
-            ref={coreRef}
-            aria-hidden
-            className="absolute left-1/2 top-1/2 h-[30%] w-[30%] -translate-x-1/2 -translate-y-1/2 rounded-full"
-            style={{
-              background: "radial-gradient(circle, #ffffff 0%, rgba(235,245,255,0.85) 38%, rgba(170,210,255,0) 72%)",
-              filter: "blur(7px)",
-              animation: speaking ? "orb-core 2.2s ease-in-out infinite" : "orb-core 5s ease-in-out infinite",
-              boxShadow: "0 0 34px 18px rgba(190,225,255,0.45)",
-            }}
-          />
-
-          <div
-            aria-hidden
-            className="absolute left-[16%] top-[7%] h-[20%] w-[36%] -rotate-[18deg] rounded-full"
-            style={{
-              background: "radial-gradient(ellipse at 40% 40%, rgba(255,255,255,0.5), rgba(255,255,255,0) 70%)",
-              filter: "blur(8px)",
-            }}
-          />
-          <div
-            aria-hidden
-            className="absolute inset-0 rounded-full"
-            style={{ boxShadow: "inset 0 -10px 24px rgba(80,140,255,0.1), inset 0 0 0 1px rgba(255,255,255,0.08)" }}
-          />
-        </div>
+        <span
+          aria-hidden
+          className="absolute left-[26%] top-[16%] h-[10%] w-[16%] -rotate-[22deg] rounded-full"
+          style={{
+            background: "radial-gradient(ellipse, rgba(255,255,255,0.9), rgba(255,255,255,0) 70%)",
+            filter: "blur(2px)",
+          }}
+        />
       </div>
 
       {reflection ? (
@@ -173,7 +144,7 @@ export function OrbAvatar({ speaking, className, reflection = false }: OrbAvatar
           aria-hidden
           className="absolute -bottom-[18%] left-1/2 h-[16%] w-[72%] -translate-x-1/2 rounded-[50%] blur-xl"
           style={{
-            background: "radial-gradient(ellipse, rgba(120,140,230,0.35) 0%, rgba(120,140,230,0) 70%)",
+            background: "radial-gradient(ellipse, rgba(124,150,240,0.36) 0%, rgba(124,150,240,0) 70%)",
             opacity: 0.55,
           }}
         />
