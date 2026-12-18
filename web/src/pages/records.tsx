@@ -134,19 +134,11 @@ export function RecordsPage() {
       ? chapterTitles[evaluation.chapter_id ?? -1] ?? `章节 #${evaluation.chapter_id}`
       : "技术栈级";
 
-  const dates = Array.from(
-    new Set([
-      ...conversations.map((conversation) => dayKey(conversation.created_at)),
-      ...evaluations.map((evaluation) => dayKey(evaluation.created_at)),
-    ]),
-  ).sort((left, right) => right.localeCompare(left));
-
-  const activeDateFilter = dateFilter && dates.includes(dateFilter) ? dateFilter : "";
-  const filteredConversations = activeDateFilter
-    ? conversations.filter((conversation) => dayKey(conversation.created_at) === activeDateFilter)
+  const filteredConversations = dateFilter
+    ? conversations.filter((conversation) => dayKey(conversation.created_at) === dateFilter)
     : conversations;
-  const filteredEvaluations = activeDateFilter
-    ? evaluations.filter((evaluation) => dayKey(evaluation.created_at) === activeDateFilter)
+  const filteredEvaluations = dateFilter
+    ? evaluations.filter((evaluation) => dayKey(evaluation.created_at) === dateFilter)
     : evaluations;
 
   const selectedConversationIds = filteredConversations
@@ -271,84 +263,91 @@ export function RecordsPage() {
 
       {error ? <p className="text-sm text-rose-600">{error}</p> : null}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/90 bg-white/80 p-3 backdrop-blur-[2px]">
-        <label className="flex items-center gap-2 text-sm text-slate-600">
-          <CalendarDays className="h-4 w-4 text-slate-400" />
-          <span>按日期筛选</span>
-          <select
-            value={activeDateFilter}
-            aria-label="按日期筛选学习记录"
-            onChange={(event) => {
-              setDateFilter(event.target.value);
-              clearSelection();
-            }}
-            className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-sm text-slate-700 outline-none transition focus:border-slate-400"
-          >
-            <option value="">全部日期</option>
-            {dates.map((date) => (
-              <option key={date} value={date}>
-                {date}
-              </option>
-            ))}
-          </select>
-        </label>
-        {!loading && totalCount > 0 ? (
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            {visibleCount > 0 ? (
-              <Button variant="secondary" size="sm" onClick={toggleSelectAll}>
-                {allSelected ? "取消全选" : `全选（${visibleCount}）`}
-              </Button>
-            ) : null}
-            {selectedCount > 0 ? (
+            <SectionTitle
+              icon={MessagesSquare}
+              title="对话历史"
+              count={loading ? undefined : filteredConversations.length}
+            />
+            <label className="flex items-center gap-1 text-xs text-slate-400">
+              <CalendarDays className="h-3.5 w-3.5" />
+              <input
+                type="date"
+                value={dateFilter}
+                aria-label="按日期筛选学习记录"
+                title="按日期筛选学习记录"
+                onChange={(event) => {
+                  setDateFilter(event.target.value);
+                  clearSelection();
+                }}
+                className="h-7 rounded-lg border border-transparent bg-transparent px-1.5 text-xs text-slate-500 outline-none transition hover:border-slate-200 hover:bg-white focus:border-slate-300 focus:bg-white"
+              />
+              {dateFilter ? (
+                <button
+                  type="button"
+                  className="text-xs text-slate-400 hover:text-slate-700 hover:underline"
+                  onClick={() => {
+                    setDateFilter("");
+                    clearSelection();
+                  }}
+                >
+                  清除
+                </button>
+              ) : null}
+            </label>
+          </div>
+          {!loading && totalCount > 0 ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {visibleCount > 0 ? (
+                <Button variant="secondary" size="sm" onClick={toggleSelectAll}>
+                  {allSelected ? "取消全选" : `全选（${visibleCount}）`}
+                </Button>
+              ) : null}
+              {selectedCount > 0 ? (
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={() => {
+                    setDeleteError(null);
+                    setPendingDelete({
+                      kind: "selected",
+                      conversationIds: selectedConversationIds,
+                      evaluationIds: selectedEvaluationIds,
+                    });
+                  }}
+                >
+                  <Trash2 className="h-4 w-4" />
+                  删除所选（{selectedCount}）
+                </Button>
+              ) : null}
               <Button
-                variant="danger"
+                variant="secondary"
                 size="sm"
+                className="text-rose-600 hover:border-rose-200 hover:bg-rose-50"
                 onClick={() => {
                   setDeleteError(null);
                   setPendingDelete({
-                    kind: "selected",
-                    conversationIds: selectedConversationIds,
-                    evaluationIds: selectedEvaluationIds,
+                    kind: "all",
+                    conversationIds: conversations.map((conversation) => conversation.id),
+                    evaluationIds: evaluations.map((evaluation) => evaluation.id),
                   });
                 }}
               >
                 <Trash2 className="h-4 w-4" />
-                删除所选（{selectedCount}）
+                清空全部
               </Button>
-            ) : null}
-            <Button
-              variant="secondary"
-              size="sm"
-              className="text-rose-600 hover:border-rose-200 hover:bg-rose-50"
-              onClick={() => {
-                setDeleteError(null);
-                setPendingDelete({
-                  kind: "all",
-                  conversationIds: conversations.map((conversation) => conversation.id),
-                  evaluationIds: evaluations.map((evaluation) => evaluation.id),
-                });
-              }}
-            >
-              <Trash2 className="h-4 w-4" />
-              清空全部
-            </Button>
-          </div>
-        ) : null}
-      </div>
-
-      <section className="space-y-3">
-        <SectionTitle
-          icon={MessagesSquare}
-          title="对话历史"
-          count={loading ? undefined : filteredConversations.length}
-        />
+            </div>
+          ) : null}
+        </div>
         {loading ? (
           <p className="text-sm text-slate-500">加载中…</p>
         ) : filteredConversations.length === 0 ? (
           conversations.length === 0 ? (
             <EmptyState title="还没有对话" hint="从技术栈页面点「开始对话」" />
           ) : (
-            <EmptyState title={`${activeDateFilter} 没有对话记录`} hint="换个日期或选择「全部日期」" />
+            <EmptyState title={`${dateFilter} 没有对话记录`} hint="换个日期或点「清除」查看全部" />
           )
         ) : (
           <div className="space-y-2.5">
@@ -443,7 +442,7 @@ export function RecordsPage() {
           evaluations.length === 0 ? (
             <EmptyState title="还没有评估" hint="对话中点「评估一下」生成第一份评估" />
           ) : (
-            <EmptyState title={`${activeDateFilter} 没有评估记录`} hint="换个日期或选择「全部日期」" />
+            <EmptyState title={`${dateFilter} 没有评估记录`} hint="换个日期或点「清除」查看全部" />
           )
         ) : (
           filteredEvaluations.map((evaluation) => {
