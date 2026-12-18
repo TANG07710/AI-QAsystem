@@ -14,7 +14,7 @@ import {
   Trash2,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Chip } from "../components/chip";
 import { TechIcon } from "../components/tech-icon";
@@ -55,11 +55,14 @@ function formatWhen(value: string) {
   });
 }
 
-function dayKey(value: string) {
-  const date = new Date(value);
+function localDayKey(date: Date) {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function dayKey(value: string) {
+  return localDayKey(new Date(value));
 }
 
 const LABEL_TONES: { min: number; text: string; ring: string }[] = [
@@ -84,8 +87,8 @@ export function RecordsPage() {
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [dateFilter, setDateFilter] = useState("");
-  const [filterOpen, setFilterOpen] = useState(false);
+  const [dateFilter, setDateFilter] = useState(() => localDayKey(new Date()));
+  const dateInputRef = useRef<HTMLInputElement>(null);
   const [selectedConversations, setSelectedConversations] = useState<Set<number>>(new Set());
   const [selectedEvaluations, setSelectedEvaluations] = useState<Set<number>>(new Set());
 
@@ -272,36 +275,50 @@ export function RecordsPage() {
               title="对话历史"
               count={loading ? undefined : filteredConversations.length}
             />
-            <div className="flex items-center gap-1 text-xs text-slate-400">
+            <div className="relative flex items-center gap-1 text-xs text-slate-400">
               <button
                 type="button"
                 aria-label="按日期筛选学习记录"
                 title="按日期筛选学习记录"
-                className="flex h-6 w-6 items-center justify-center rounded-md transition hover:bg-white hover:text-slate-600"
-                onClick={() => setFilterOpen(!filterOpen || Boolean(dateFilter))}
+                className="flex h-7 items-center gap-1.5 rounded-lg px-1.5 transition hover:bg-white hover:text-slate-600"
+                onClick={() => {
+                  const input = dateInputRef.current;
+                  if (!input) return;
+                  if (typeof input.showPicker === "function") {
+                    try {
+                      input.showPicker();
+                      return;
+                    } catch {
+                      // 某些环境不支持 showPicker，回退到点击输入框
+                    }
+                  }
+                  input.focus();
+                  input.click();
+                }}
               >
                 <CalendarDays className="h-3.5 w-3.5" />
+                <span className="tabular-nums">{dateFilter ? dateFilter.replace(/-/g, "/") : "选择日期"}</span>
               </button>
-              {filterOpen ? (
-                <input
-                  type="date"
-                  value={dateFilter}
-                  aria-label="选择筛选日期"
-                  title="选择筛选日期"
-                  onChange={(event) => {
-                    setDateFilter(event.target.value);
-                    clearSelection();
-                  }}
-                  className="h-7 rounded-lg border border-slate-200 bg-white px-1.5 text-xs text-slate-600 outline-none transition focus:border-slate-400"
-                />
-              ) : null}
+              <input
+                ref={dateInputRef}
+                type="date"
+                value={dateFilter}
+                aria-label="选择筛选日期"
+                title="选择筛选日期"
+                onChange={(event) => {
+                  if (!event.target.value) return;
+                  setDateFilter(event.target.value);
+                  clearSelection();
+                }}
+                className="pointer-events-none absolute left-0 top-full h-px w-px opacity-0"
+                tabIndex={-1}
+              />
               {dateFilter ? (
                 <button
                   type="button"
                   className="text-xs text-slate-400 hover:text-slate-700 hover:underline"
                   onClick={() => {
                     setDateFilter("");
-                    setFilterOpen(false);
                     clearSelection();
                   }}
                 >
@@ -359,7 +376,7 @@ export function RecordsPage() {
           conversations.length === 0 ? (
             <EmptyState title="还没有对话" hint="从技术栈页面点「开始对话」" />
           ) : (
-            <EmptyState title={`${dateFilter} 没有对话记录`} hint="换个日期或点「清除」查看全部" />
+            <EmptyState title={`${dateFilter} 没有对话记录`} hint="换个日期或点「显示全部」查看全部" />
           )
         ) : (
           <div className="space-y-2.5">
@@ -454,7 +471,7 @@ export function RecordsPage() {
           evaluations.length === 0 ? (
             <EmptyState title="还没有评估" hint="对话中点「评估一下」生成第一份评估" />
           ) : (
-            <EmptyState title={`${dateFilter} 没有评估记录`} hint="换个日期或点「清除」查看全部" />
+            <EmptyState title={`${dateFilter} 没有评估记录`} hint="换个日期或点「显示全部」查看全部" />
           )
         ) : (
           filteredEvaluations.map((evaluation) => {
