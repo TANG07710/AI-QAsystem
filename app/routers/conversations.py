@@ -12,6 +12,7 @@ from app.models import (
     Chapter,
     Conversation,
     ConversationSummary,
+    Evaluation,
     Message,
     Question,
     TechStack,
@@ -28,6 +29,8 @@ from app.schemas import (
     QuestionCreate,
     QuestionDetail,
     QuestionOut,
+    RecordDeleteOut,
+    RecordDeleteRequest,
 )
 from app.services import llm, qa
 from app.services.embedder import get_embedder
@@ -188,13 +191,7 @@ def get_conversation(
     )
 
 
-@router.delete("/conversations/{conversation_id}", status_code=204)
-def delete_conversation(
-    conversation_id: int,
-    user: User = Depends(get_current_user),
-    session: Session = Depends(get_db),
-) -> Response:
-    conversation = _owned_conversation(session, user, conversation_id)
+def _purge_conversation(session: Session, conversation: Conversation) -> None:
     question_ids = [
         question_id
         for (question_id,) in session.query(Question.id).filter(
@@ -215,8 +212,54 @@ def delete_conversation(
         ConversationSummary.conversation_id == conversation.id
     ).delete(synchronize_session=False)
     session.delete(conversation)
+
+
+@router.delete("/conversations/{conversation_id}", status_code=204)
+def delete_conversation(
+    conversation_id: int,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+) -> Response:
+    conversation = _owned_conversation(session, user, conversation_id)
+    _purge_conversation(session, conversation)
     session.commit()
     return Response(status_code=204)
+
+
+@router.post("/records/delete", response_model=RecordDeleteOut)
+def delete_records(
+    payload: RecordDeleteRequest,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+) -> RecordDeleteOut:
+    deleted_conversations = 0
+    if payload.conversation_ids:
+        conversations = (
+            session.query(Conversation)
+            .filter(
+                Conversation.user_id == user.id,
+                Conversation.id.in_(payload.conversation_ids),
+            )
+            .all()
+        )
+        for conversation in conversations:
+            _purge_conversation(session, conversation)
+            deleted_conversations += 1
+    deleted_evaluations = 0
+    if payload.evaluation_ids:
+        deleted_evaluations = (
+            session.query(Evaluation)
+            .filter(
+                Evaluation.user_id == user.id,
+                Evaluation.id.in_(payload.evaluation_ids),
+            )
+            .delete(synchronize_session=False)
+        )
+    session.commit()
+    return RecordDeleteOut(
+        conversations=deleted_conversations,
+        evaluations=deleted_evaluations,
+    )
 
 
 @router.post("/conversations/{conversation_id}/messages")

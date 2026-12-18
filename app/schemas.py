@@ -1,7 +1,7 @@
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
 
 # 对外只给口头结论，不展示分数；分档仍用内部总分计算。
 EVALUATION_LABELS = (
@@ -15,6 +15,12 @@ EVALUATION_LABELS = (
 
 def evaluation_label(total: int) -> str:
     return next(label for floor, label in EVALUATION_LABELS if total >= floor)
+
+
+def utc_iso(value: datetime) -> str:
+    # SQLite 读出的时间没有时区信息，统一按 UTC 补上，前端才能正确换算成本地时间。
+    aware = value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+    return aware.isoformat()
 
 
 class TechStackCreate(BaseModel):
@@ -149,6 +155,21 @@ class ConversationOut(BaseModel):
     status: str
     scope_chapter_ids: list[int] | None
     preview: str = ""
+    created_at: datetime
+
+    @field_serializer("created_at")
+    def _serialize_created_at(self, value: datetime) -> str:
+        return utc_iso(value)
+
+
+class RecordDeleteRequest(BaseModel):
+    conversation_ids: list[int] = Field(default_factory=list)
+    evaluation_ids: list[int] = Field(default_factory=list)
+
+
+class RecordDeleteOut(BaseModel):
+    conversations: int
+    evaluations: int
 
 
 class MessageCreate(BaseModel):
@@ -262,6 +283,10 @@ class EvaluationOut(BaseModel):
     evidence: list[dict]
     advice: dict
     created_at: datetime
+
+    @field_serializer("created_at")
+    def _serialize_created_at(self, value: datetime) -> str:
+        return utc_iso(value)
 
     @model_validator(mode="after")
     def _fill_label(self) -> "EvaluationOut":

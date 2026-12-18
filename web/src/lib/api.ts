@@ -115,6 +115,7 @@ export interface Conversation {
   status: string;
   scope_chapter_ids: number[] | null;
   preview?: string;
+  created_at: string;
 }
 
 export interface Message {
@@ -359,6 +360,11 @@ export const api = {
   getConversation: (id: number) => request<ConversationDetail>(`/api/conversations/${id}`),
   deleteConversation: (id: number) =>
     request<void>(`/api/conversations/${id}`, { method: "DELETE" }),
+  deleteRecords: (conversationIds: number[], evaluationIds: number[]) =>
+    request<{ conversations: number; evaluations: number }>(
+      "/api/records/delete",
+      json({ conversation_ids: conversationIds, evaluation_ids: evaluationIds }),
+    ),
   skipQuestion: (questionId: number) =>
     request<Question>(`/api/questions/${questionId}/skip`, { method: "POST" }),
 

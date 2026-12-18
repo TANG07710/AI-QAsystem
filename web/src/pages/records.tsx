@@ -55,11 +55,24 @@ function formatWhen(value: string) {
   });
 }
 
+function dayKey(value: string) {
+  const date = new Date(value);
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
 const LABEL_TONES: { min: number; text: string; ring: string }[] = [
   { min: 75, text: "text-emerald-600", ring: "bg-emerald-50 ring-emerald-100" },
   { min: 40, text: "text-amber-600", ring: "bg-amber-50 ring-amber-100" },
   { min: 0, text: "text-rose-500", ring: "bg-rose-50 ring-rose-100" },
 ];
+
+type PendingDelete =
+  | { kind: "conversation"; target: Conversation }
+  | { kind: "evaluation"; target: Evaluation }
+  | { kind: "selected"; conversationIds: number[]; evaluationIds: number[] }
+  | { kind: "all"; conversationIds: number[]; evaluationIds: number[] };
 
 export function RecordsPage() {
   const [stacks, setStacks] = useState<TechStack[]>([]);
@@ -68,13 +81,12 @@ export function RecordsPage() {
   const [chapterTitles, setChapterTitles] = useState<Record<number, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [pendingDelete, setPendingDelete] = useState<
-    | { kind: "conversation"; target: Conversation }
-    | { kind: "evaluation"; target: Evaluation }
-    | null
-  >(null);
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [dateFilter, setDateFilter] = useState("");
+  const [selectedConversations, setSelectedConversations] = useState<Set<number>>(new Set());
+  const [selectedEvaluations, setSelectedEvaluations] = useState<Set<number>>(new Set());
 
   useEffect(() => {
     async function load() {
@@ -122,17 +134,99 @@ export function RecordsPage() {
       ? chapterTitles[evaluation.chapter_id ?? -1] ?? `章节 #${evaluation.chapter_id}`
       : "技术栈级";
 
+  const dates = Array.from(
+    new Set([
+      ...conversations.map((conversation) => dayKey(conversation.created_at)),
+      ...evaluations.map((evaluation) => dayKey(evaluation.created_at)),
+    ]),
+  ).sort((left, right) => right.localeCompare(left));
+
+  const activeDateFilter = dateFilter && dates.includes(dateFilter) ? dateFilter : "";
+  const filteredConversations = activeDateFilter
+    ? conversations.filter((conversation) => dayKey(conversation.created_at) === activeDateFilter)
+    : conversations;
+  const filteredEvaluations = activeDateFilter
+    ? evaluations.filter((evaluation) => dayKey(evaluation.created_at) === activeDateFilter)
+    : evaluations;
+
+  const selectedConversationIds = filteredConversations
+    .filter((conversation) => selectedConversations.has(conversation.id))
+    .map((conversation) => conversation.id);
+  const selectedEvaluationIds = filteredEvaluations
+    .filter((evaluation) => selectedEvaluations.has(evaluation.id))
+    .map((evaluation) => evaluation.id);
+  const selectedCount = selectedConversationIds.length + selectedEvaluationIds.length;
+  const visibleCount = filteredConversations.length + filteredEvaluations.length;
+  const allSelected = visibleCount > 0 && selectedCount === visibleCount;
+  const totalCount = conversations.length + evaluations.length;
+
+  function clearSelection() {
+    setSelectedConversations(new Set());
+    setSelectedEvaluations(new Set());
+  }
+
+  function toggleConversation(id: number) {
+    setSelectedConversations((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleEvaluation(id: number) {
+    setSelectedEvaluations((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleSelectAll() {
+    if (allSelected) {
+      clearSelection();
+      return;
+    }
+    setSelectedConversations(new Set(filteredConversations.map((conversation) => conversation.id)));
+    setSelectedEvaluations(new Set(filteredEvaluations.map((evaluation) => evaluation.id)));
+  }
+
   async function confirmDelete() {
     if (!pendingDelete) return;
     setDeleting(true);
     setDeleteError(null);
     try {
       if (pendingDelete.kind === "conversation") {
-        await api.deleteConversation(pendingDelete.target.id);
-        setConversations((items) => items.filter((item) => item.id !== pendingDelete.target.id));
+        const id = pendingDelete.target.id;
+        await api.deleteConversation(id);
+        setConversations((items) => items.filter((item) => item.id !== id));
+        setSelectedConversations((prev) => {
+          if (!prev.has(id)) return prev;
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
+      } else if (pendingDelete.kind === "evaluation") {
+        const id = pendingDelete.target.id;
+        await api.deleteEvaluation(id);
+        setEvaluations((items) => items.filter((item) => item.id !== id));
+        setSelectedEvaluations((prev) => {
+          if (!prev.has(id)) return prev;
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
       } else {
-        await api.deleteEvaluation(pendingDelete.target.id);
-        setEvaluations((items) => items.filter((item) => item.id !== pendingDelete.target.id));
+        const { conversationIds, evaluationIds } = pendingDelete;
+        if (conversationIds.length > 0 || evaluationIds.length > 0) {
+          await api.deleteRecords(conversationIds, evaluationIds);
+        }
+        const conversationSet = new Set(conversationIds);
+        const evaluationSet = new Set(evaluationIds);
+        setConversations((items) => items.filter((item) => !conversationSet.has(item.id)));
+        setEvaluations((items) => items.filter((item) => !evaluationSet.has(item.id)));
+        clearSelection();
       }
       setPendingDelete(null);
     } catch (exc) {
@@ -142,8 +236,29 @@ export function RecordsPage() {
     }
   }
 
+  let pendingTitle = "";
+  let pendingDescription = "";
+  if (pendingDelete) {
+    if (pendingDelete.kind === "conversation") {
+      pendingTitle = "删除这条对话记录？";
+      pendingDescription = `「${pendingDelete.target.preview || pendingDelete.target.title || "未命名对话"}」的对话内容、题目和作答会一并删除，且无法恢复。`;
+    } else if (pendingDelete.kind === "evaluation") {
+      pendingTitle = "删除这份评估记录？";
+      pendingDescription = `「${stackName(pendingDelete.target.tech_stack_id)} · ${scopeTextOf(pendingDelete.target)}」的评估结论与建议会一并删除，且无法恢复。`;
+    } else {
+      const conversationTotal = pendingDelete.conversationIds.length;
+      const evaluationTotal = pendingDelete.evaluationIds.length;
+      const total = conversationTotal + evaluationTotal;
+      pendingTitle = pendingDelete.kind === "all" ? "清空全部学习记录？" : `删除选中的 ${total} 条记录？`;
+      pendingDescription =
+        pendingDelete.kind === "all"
+          ? `将清空全部 ${total} 条学习记录（对话 ${conversationTotal} 条、评估 ${evaluationTotal} 条），删除后无法恢复。`
+          : `将删除选中的 ${total} 条记录（对话 ${conversationTotal} 条、评估 ${evaluationTotal} 条），删除后无法恢复。`;
+    }
+  }
+
   return (
-    <div className="mx-auto max-w-4xl space-y-8">
+    <div className="mx-auto max-w-4xl space-y-6">
       <header className="flex items-center gap-3">
         <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-400 to-violet-500 text-white shadow-[0_12px_22px_-14px_rgba(96,165,250,0.95)]">
           <History className="h-5 w-5" />
@@ -156,26 +271,106 @@ export function RecordsPage() {
 
       {error ? <p className="text-sm text-rose-600">{error}</p> : null}
 
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/90 bg-white/80 p-3 backdrop-blur-[2px]">
+        <label className="flex items-center gap-2 text-sm text-slate-600">
+          <CalendarDays className="h-4 w-4 text-slate-400" />
+          <span>按日期筛选</span>
+          <select
+            value={activeDateFilter}
+            aria-label="按日期筛选学习记录"
+            onChange={(event) => {
+              setDateFilter(event.target.value);
+              clearSelection();
+            }}
+            className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-sm text-slate-700 outline-none transition focus:border-slate-400"
+          >
+            <option value="">全部日期</option>
+            {dates.map((date) => (
+              <option key={date} value={date}>
+                {date}
+              </option>
+            ))}
+          </select>
+        </label>
+        {!loading && totalCount > 0 ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {visibleCount > 0 ? (
+              <Button variant="secondary" size="sm" onClick={toggleSelectAll}>
+                {allSelected ? "取消全选" : `全选（${visibleCount}）`}
+              </Button>
+            ) : null}
+            {selectedCount > 0 ? (
+              <Button
+                variant="danger"
+                size="sm"
+                onClick={() => {
+                  setDeleteError(null);
+                  setPendingDelete({
+                    kind: "selected",
+                    conversationIds: selectedConversationIds,
+                    evaluationIds: selectedEvaluationIds,
+                  });
+                }}
+              >
+                <Trash2 className="h-4 w-4" />
+                删除所选（{selectedCount}）
+              </Button>
+            ) : null}
+            <Button
+              variant="secondary"
+              size="sm"
+              className="text-rose-600 hover:border-rose-200 hover:bg-rose-50"
+              onClick={() => {
+                setDeleteError(null);
+                setPendingDelete({
+                  kind: "all",
+                  conversationIds: conversations.map((conversation) => conversation.id),
+                  evaluationIds: evaluations.map((evaluation) => evaluation.id),
+                });
+              }}
+            >
+              <Trash2 className="h-4 w-4" />
+              清空全部
+            </Button>
+          </div>
+        ) : null}
+      </div>
+
       <section className="space-y-3">
         <SectionTitle
           icon={MessagesSquare}
           title="对话历史"
-          count={loading ? undefined : conversations.length}
+          count={loading ? undefined : filteredConversations.length}
         />
         {loading ? (
           <p className="text-sm text-slate-500">加载中…</p>
-        ) : conversations.length === 0 ? (
-          <EmptyState title="还没有对话" hint="从技术栈页面点「开始对话」" />
+        ) : filteredConversations.length === 0 ? (
+          conversations.length === 0 ? (
+            <EmptyState title="还没有对话" hint="从技术栈页面点「开始对话」" />
+          ) : (
+            <EmptyState title={`${activeDateFilter} 没有对话记录`} hint="换个日期或选择「全部日期」" />
+          )
         ) : (
           <div className="space-y-2.5">
-            {conversations.map((conversation) => {
+            {filteredConversations.map((conversation) => {
               const stack = stackOf(conversation.tech_stack_id);
               const practicing = conversation.status === "practicing";
+              const checked = selectedConversations.has(conversation.id);
               return (
                 <div
                   key={conversation.id}
-                  className="group flex items-center gap-2 rounded-2xl border border-white/90 bg-white/85 p-4 shadow-xs backdrop-blur-[2px] transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md hover:shadow-slate-200/60"
+                  className={cn(
+                    "group flex items-center gap-2 rounded-2xl border bg-white/85 p-4 shadow-xs backdrop-blur-[2px] transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md hover:shadow-slate-200/60",
+                    checked ? "border-slate-400 ring-2 ring-slate-900/10" : "border-white/90",
+                  )}
                 >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    aria-label={`选择对话：${conversation.title || "未命名对话"}`}
+                    className="h-4 w-4 shrink-0 cursor-pointer accent-slate-900"
+                    onChange={() => toggleConversation(conversation.id)}
+                  />
                   <Link
                     to={`/records/${conversation.id}`}
                     className="flex min-w-0 flex-1 items-center gap-4"
@@ -195,6 +390,7 @@ export function RecordsPage() {
                       ) : null}
                       <div className="mt-2 flex flex-wrap items-center gap-1.5">
                         <Chip icon={Layers}>{stackName(conversation.tech_stack_id)}</Chip>
+                        <Chip icon={CalendarDays}>{formatWhen(conversation.created_at)}</Chip>
                         <Badge
                           tone={practicing ? "info" : "warning"}
                           className="gap-1 px-2.5 py-1"
@@ -239,19 +435,39 @@ export function RecordsPage() {
         <SectionTitle
           icon={ClipboardCheck}
           title="评估记录"
-          count={loading ? undefined : evaluations.length}
+          count={loading ? undefined : filteredEvaluations.length}
         />
-        {evaluations.length === 0 ? (
-          <EmptyState title="还没有评估" hint="对话中点「评估一下」生成第一份评估" />
+        {loading ? (
+          <p className="text-sm text-slate-500">加载中…</p>
+        ) : filteredEvaluations.length === 0 ? (
+          evaluations.length === 0 ? (
+            <EmptyState title="还没有评估" hint="对话中点「评估一下」生成第一份评估" />
+          ) : (
+            <EmptyState title={`${activeDateFilter} 没有评估记录`} hint="换个日期或选择「全部日期」" />
+          )
         ) : (
-          evaluations.map((evaluation) => {
+          filteredEvaluations.map((evaluation) => {
             const stack = stackOf(evaluation.tech_stack_id);
             const scopeText = scopeTextOf(evaluation);
             const tone =
               LABEL_TONES.find((item) => evaluation.total >= item.min) ?? LABEL_TONES[2];
+            const checked = selectedEvaluations.has(evaluation.id);
             return (
-              <Card key={evaluation.id} className="group overflow-hidden p-0">
+              <Card
+                key={evaluation.id}
+                className={cn(
+                  "group overflow-hidden p-0",
+                  checked && "ring-2 ring-slate-900/10",
+                )}
+              >
                 <div className="flex items-start gap-4 p-5">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    aria-label={`选择评估：${stackName(evaluation.tech_stack_id)} · ${scopeText}`}
+                    className="mt-2 h-4 w-4 shrink-0 cursor-pointer accent-slate-900"
+                    onChange={() => toggleEvaluation(evaluation.id)}
+                  />
                   <TechIcon
                     name={stack?.name ?? `#${evaluation.tech_stack_id}`}
                     icon={stack?.icon}
@@ -339,13 +555,9 @@ export function RecordsPage() {
               </span>
               <div className="min-w-0">
                 <h2 id="delete-record-title" className="text-base font-semibold">
-                  {pendingDelete.kind === "conversation" ? "删除这条对话记录？" : "删除这份评估记录？"}
+                  {pendingTitle}
                 </h2>
-                <p className="mt-1 text-sm leading-relaxed text-slate-500">
-                  {pendingDelete.kind === "conversation"
-                    ? `「${pendingDelete.target.preview || pendingDelete.target.title || "未命名对话"}」的对话内容、题目和作答会一并删除，且无法恢复。`
-                    : `「${stackName(pendingDelete.target.tech_stack_id)} · ${scopeTextOf(pendingDelete.target)}」的评估结论与建议会一并删除，且无法恢复。`}
-                </p>
+                <p className="mt-1 text-sm leading-relaxed text-slate-500">{pendingDescription}</p>
               </div>
             </div>
             {deleteError ? <p className="mt-3 text-sm text-rose-600">{deleteError}</p> : null}
@@ -365,7 +577,7 @@ export function RecordsPage() {
                 onClick={() => void confirmDelete()}
               >
                 {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-                删除
+                {pendingDelete.kind === "all" ? "清空" : "删除"}
               </Button>
             </div>
           </div>
