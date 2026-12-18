@@ -214,9 +214,13 @@ export function WorkbenchPage() {
                   </div>
                 </Link>
                 <div className="mt-4 flex items-center justify-between">
-                  <Badge tone={done ? "success" : card.has_material ? "info" : "neutral"}>
-                    {done ? "已完成" : card.has_material ? "已添加资料" : "未添加资料"}
-                  </Badge>
+                  {done ? (
+                    <Badge tone="success">已完成</Badge>
+                  ) : card.stack_count === 0 ? (
+                    <Badge tone="neutral">暂无技术栈</Badge>
+                  ) : (
+                    <span />
+                  )}
                   <button
                     className="text-xs text-slate-400 hover:text-rose-600"
                     onClick={() => void remove(card.id)}
