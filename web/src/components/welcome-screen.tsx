@@ -1,33 +1,21 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { cn } from "../lib/cn";
 
-const HOLD_MS = 2050;
+const FADE_START_MS = 3070;
 const FADE_MS = 420;
 
 export function WelcomeScreen() {
   const [phase, setPhase] = useState<"enter" | "leaving" | "done">("enter");
-  const dismissRef = useRef<() => void>(() => {});
 
   useEffect(() => {
-    let fadeTimer = 0;
     let removeTimer = 0;
-    let dismissed = false;
-    const dismiss = () => {
-      if (dismissed) return;
-      dismissed = true;
-      window.clearTimeout(fadeTimer);
-      window.removeEventListener("keydown", onKey);
+    const fadeTimer = window.setTimeout(() => {
       setPhase("leaving");
       removeTimer = window.setTimeout(() => setPhase("done"), FADE_MS);
-    };
-    const onKey = () => dismiss();
-    dismissRef.current = dismiss;
-    fadeTimer = window.setTimeout(dismiss, HOLD_MS);
-    window.addEventListener("keydown", onKey);
+    }, FADE_START_MS);
     return () => {
       window.clearTimeout(fadeTimer);
       window.clearTimeout(removeTimer);
-      window.removeEventListener("keydown", onKey);
     };
   }, []);
 
@@ -36,9 +24,8 @@ export function WelcomeScreen() {
   return (
     <div
       role="status"
-      aria-label="猫猫学习助手，即将进入，点击或按任意键跳过"
+      aria-label="猫猫学习助手，即将进入"
       className={cn("welcome-screen", phase === "leaving" && "is-leaving")}
-      onClick={() => dismissRef.current()}
     >
       <div className="welcome-content">
         <div className="welcome-hello-wrap">
@@ -53,10 +40,7 @@ export function WelcomeScreen() {
         <p className="welcome-sub">把学过的东西，讲给我听</p>
       </div>
       <div className="welcome-bottom">
-        <span className="welcome-track">
-          <i />
-        </span>
-        <span className="welcome-hint">即将进入 · 点击或按键可跳过</span>
+        <span className="welcome-hint">即将进入</span>
       </div>
     </div>
   );
