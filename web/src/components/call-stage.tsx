@@ -9,13 +9,20 @@ import {
   PhoneOff,
   VolumeX,
 } from "lucide-react";
-import type { RefObject } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import { cn } from "../lib/cn";
 import type { PlayState, Voice } from "../lib/speech";
 import { OrbAvatar } from "./orb-avatar";
 import { VoiceBars } from "./voice-bars";
 
 type RecorderState = "idle" | "recording" | "transcribing";
+
+export interface CaptionEntry {
+  id: string;
+  role: "assistant" | "user";
+  text: string;
+  live?: boolean;
+}
 
 interface CallStageProps {
   voices: Voice[];
@@ -26,7 +33,7 @@ interface CallStageProps {
   micOn: boolean;
   liveText: string;
   statusHint: string;
-  caption: string;
+  captions: CaptionEntry[];
   seconds: number;
   cameraOn: boolean;
   cameraBlocked: boolean;
@@ -37,6 +44,59 @@ interface CallStageProps {
   onToggleMic: () => void;
   onStopSpeaking: () => void;
   onExit: () => void;
+}
+
+const CAPTION_INTERVAL_MS = 6000;
+
+function CaptionCarousel({ items }: { items: CaptionEntry[] }) {
+  const last = items.at(-1);
+  const lastId = last?.id ?? "";
+  const live = last?.live ?? false;
+  const [index, setIndex] = useState(Math.max(0, items.length - 1));
+
+  useEffect(() => {
+    setIndex(Math.max(0, items.length - 1));
+  }, [lastId, items.length]);
+
+  useEffect(() => {
+    if (items.length <= 1 || live) return;
+    const timer = window.setInterval(() => {
+      setIndex((current) => (current + 1) % items.length);
+    }, CAPTION_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [items.length, lastId, live]);
+
+  if (items.length === 0) return null;
+  const item = items[Math.min(index, items.length - 1)];
+
+  return (
+    <div className="glass-panel relative mx-auto mb-2 max-w-2xl rounded-2xl px-5 py-2.5 text-center text-sm leading-relaxed text-slate-700">
+      <p key={item.id} className="caption-swap line-clamp-3">
+        <span
+          className={cn(
+            "font-medium",
+            item.role === "assistant" ? "text-orange-500" : "text-sky-600",
+          )}
+        >
+          {item.role === "assistant" ? "猫猫老师：" : "我："}
+        </span>
+        {item.text}
+      </p>
+      {items.length > 1 ? (
+        <div className="mt-1 flex justify-center gap-1">
+          {items.map((entry, dotIndex) => (
+            <span
+              key={entry.id}
+              className={cn(
+                "h-1 w-1 rounded-full transition",
+                dotIndex === index ? "bg-slate-500" : "bg-slate-300/70",
+              )}
+            />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 function formatDuration(seconds: number): string {
@@ -54,7 +114,7 @@ export function CallStage({
   micOn,
   liveText,
   statusHint,
-  caption,
+  captions,
   seconds,
   cameraOn,
   cameraBlocked,
@@ -76,9 +136,7 @@ export function CallStage({
           ? "说话"
           : playState === "loading"
             ? "思考中"
-            : !micOn
-              ? "已暂停聆听"
-              : statusHint;
+            : statusHint;
   const active = (micOn && recorderState !== "idle") || playState !== "idle";
 
   return (
@@ -192,12 +250,7 @@ export function CallStage({
         </div>
       </div>
 
-      {caption ? (
-        <p className="glass-panel relative mx-auto mb-2 line-clamp-3 max-w-2xl rounded-2xl px-5 py-2.5 text-center text-sm leading-relaxed text-slate-700">
-          <span className="font-medium text-orange-500">猫猫老师：</span>
-          {caption}
-        </p>
-      ) : null}
+      <CaptionCarousel items={captions} />
 
       <div className="relative flex items-center justify-center gap-3 px-3 pb-4 pt-1">
         <div className="glass-panel flex items-center gap-0.5 rounded-full p-1">

@@ -1,7 +1,7 @@
 import { ArrowLeft, ArrowUp, Loader2, Mic, PanelLeftClose, Sparkles, Square } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { CallStage } from "../components/call-stage";
+import { CallStage, type CaptionEntry } from "../components/call-stage";
 import { ChatText } from "../components/chat-text";
 import { UserAvatar } from "../components/user-avatar";
 import { VoiceBars } from "../components/voice-bars";
@@ -26,6 +26,26 @@ import {
 import { LiveListener } from "../lib/live-mic";
 
 const NOT_COVERED = "【资料未覆盖】";
+const CALL_GREETING =
+  "说说你今天学了什么吧，比如看了哪些内容、哪里还不太明白。猫猫老师会顺着你的话像面试一样追问，帮你把知识点讲清楚，也会时不时出个小测帮你检验。";
+const TEXT_GREETING =
+  "先说说你今天学了什么吧，刚看过的内容或还不太明白的地方都可以。我会顺着你的话帮你理清，也会时不时出个小测帮你检验。";
+
+function cleanCaptionText(text: string): string {
+  return text
+    .replace(NOT_COVERED, "")
+    .replace(/```[\s\S]*?```/g, "代码见屏幕。")
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/__([^_]+)__/g, "$1")
+    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+    .replace(/^\s*>\s?/gm, "")
+    .replace(/^\s*(?:[-*+]|\d+\.)\s+/gm, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
 function TypingDots() {
   return (
@@ -580,6 +600,11 @@ export function ConversationPage() {
     setPanelOpen(true);
     setCallSeconds(0);
     setSheetOpen(false);
+    const hasMessages = detail?.messages.some((message) => message.kind === "text") ?? false;
+    if (!hasMessages) {
+      speechEnabledRef.current = true;
+      playerRef.current?.enqueue(CALL_GREETING, voiceRef.current);
+    }
     if (!auto) void enableCamera();
   }
 
@@ -612,21 +637,41 @@ export function ConversationPage() {
     }
   }, [callMode, cameraOn]);
 
+  const textMessages = detail?.messages.filter((message) => message.kind === "text") ?? [];
+  const hasTextMessages = textMessages.length > 0;
   const statusHint = !detail
     ? "正在加载页面…"
     : busy
       ? "猫猫老师正在思考…"
-      : "说说你今天学了什么";
-  const lastAssistant =
-    detail?.messages.filter((message) => message.role === "assistant" && message.kind === "text").at(-1)
-      ?.content ?? "";
-  const cleanCaption = (busy === "message" ? streamText : lastAssistant)
-    .replace(NOT_COVERED, "")
-    .replace(/```[\s\S]*?```/g, "代码见屏幕。")
-    .replace(/\s+/g, " ")
-    .trim();
-  const caption =
-    cleanCaption.length > 120 ? `…${cleanCaption.slice(-119)}` : cleanCaption;
+      : callMode && playState === "idle" && !hasTextMessages
+        ? micOn
+          ? "轮到你了，直接说吧"
+          : "轮到你了，点麦克风开始"
+        : micOn
+          ? "说说你今天学了什么"
+          : "已暂停聆听";
+  const captionItems: CaptionEntry[] = [];
+  if (callMode && !hasTextMessages) {
+    captionItems.push({ id: "greeting", role: "assistant", text: CALL_GREETING });
+  }
+  for (const message of textMessages.slice(-6)) {
+    const text = cleanCaptionText(message.content);
+    if (text) {
+      captionItems.push({
+        id: `m-${message.id}`,
+        role: message.role === "user" ? "user" : "assistant",
+        text,
+      });
+    }
+  }
+  if (pendingUser) {
+    const text = cleanCaptionText(pendingUser);
+    if (text) captionItems.push({ id: "pending", role: "user", text, live: true });
+  }
+  if (busy === "message" && streamText) {
+    const text = cleanCaptionText(streamText);
+    if (text) captionItems.push({ id: "stream", role: "assistant", text, live: true });
+  }
 
   function submitInput() {
     const content = input.trim();
@@ -755,7 +800,7 @@ export function ConversationPage() {
     </>
   );
 
-  const reviewMessages = detail?.messages.filter((message) => message.kind === "text") ?? [];
+  const reviewMessages = textMessages;
   const reviewLog = (
     <>
       {!detail && !error ? (
@@ -765,13 +810,7 @@ export function ConversationPage() {
       ) : null}
       {detail && reviewMessages.length === 0 && !pendingUser ? (
         <AssistantBlock>
-          <OpeningStream
-            text={
-              callMode
-                ? "说说你今天学了什么吧，比如看了哪些内容、哪里还不太明白。猫猫老师会顺着你的话像面试一样追问，帮你把知识点讲清楚，也会时不时出个小测帮你检验。"
-                : "先说说你今天学了什么吧，刚看过的内容或还不太明白的地方都可以。我会顺着你的话帮你理清，也会时不时出个小测帮你检验。"
-            }
-          />
+          <OpeningStream text={callMode ? CALL_GREETING : TEXT_GREETING} />
         </AssistantBlock>
       ) : null}
       {reviewMessages.map((message) => renderTextMessage(message))}
@@ -824,7 +863,7 @@ export function ConversationPage() {
             micOn={micOn}
             liveText={liveText}
             statusHint={statusHint}
-            caption={caption}
+            captions={captionItems}
             seconds={callSeconds}
             cameraOn={cameraOn}
             cameraBlocked={cameraBlocked}
