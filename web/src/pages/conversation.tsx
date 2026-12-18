@@ -654,23 +654,40 @@ export function ConversationPage() {
   if (callMode && !hasTextMessages) {
     captionItems.push({ id: "greeting", role: "assistant", text: CALL_GREETING });
   }
-  for (const message of textMessages.slice(-6)) {
+  const captionOffset = Math.max(0, textMessages.length - 6);
+  for (const [i, message] of textMessages.slice(-6).entries()) {
     const text = cleanCaptionText(message.content);
     if (text) {
       captionItems.push({
-        id: `m-${message.id}`,
+        id: `msg-${captionOffset + i}`,
         role: message.role === "user" ? "user" : "assistant",
         text,
       });
     }
   }
-  if (pendingUser) {
-    const text = cleanCaptionText(pendingUser);
-    if (text) captionItems.push({ id: "pending", role: "user", text, live: true });
+  const pendingText = pendingUser ? cleanCaptionText(pendingUser) : "";
+  const streamCaption = busy === "message" ? cleanCaptionText(streamText) : "";
+  const lastCaption = captionItems.at(-1);
+  const streamPersisted =
+    Boolean(streamCaption) &&
+    lastCaption?.role === "assistant" &&
+    lastCaption.text === streamCaption;
+  const pendingTail = streamPersisted ? captionItems.at(-2) : lastCaption;
+  const pendingPersisted =
+    Boolean(pendingText) &&
+    pendingTail?.role === "user" &&
+    pendingTail.text === pendingText;
+  let nextCaptionIndex = textMessages.length;
+  if (pendingText && !pendingPersisted) {
+    captionItems.push({ id: `msg-${nextCaptionIndex}`, role: "user", text: pendingText });
+    nextCaptionIndex += 1;
   }
-  if (busy === "message" && streamText) {
-    const text = cleanCaptionText(streamText);
-    if (text) captionItems.push({ id: "stream", role: "assistant", text, live: true });
+  if (streamCaption && !streamPersisted) {
+    captionItems.push({
+      id: `msg-${nextCaptionIndex}`,
+      role: "assistant",
+      text: streamCaption,
+    });
   }
 
   function submitInput() {

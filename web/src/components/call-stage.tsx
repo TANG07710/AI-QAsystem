@@ -9,7 +9,7 @@ import {
   PhoneOff,
   VolumeX,
 } from "lucide-react";
-import { useEffect, useState, type RefObject } from "react";
+import type { RefObject } from "react";
 import { cn } from "../lib/cn";
 import type { PlayState, Voice } from "../lib/speech";
 import { OrbAvatar } from "./orb-avatar";
@@ -21,7 +21,6 @@ export interface CaptionEntry {
   id: string;
   role: "assistant" | "user";
   text: string;
-  live?: boolean;
 }
 
 interface CallStageProps {
@@ -46,55 +45,43 @@ interface CallStageProps {
   onExit: () => void;
 }
 
-const CAPTION_INTERVAL_MS = 6000;
+const CAPTION_SLOTS = 2;
 
-function CaptionCarousel({ items }: { items: CaptionEntry[] }) {
-  const last = items.at(-1);
-  const lastId = last?.id ?? "";
-  const live = last?.live ?? false;
-  const [index, setIndex] = useState(Math.max(0, items.length - 1));
-
-  useEffect(() => {
-    setIndex(Math.max(0, items.length - 1));
-  }, [lastId, items.length]);
-
-  useEffect(() => {
-    if (items.length <= 1 || live) return;
-    const timer = window.setInterval(() => {
-      setIndex((current) => (current + 1) % items.length);
-    }, CAPTION_INTERVAL_MS);
-    return () => window.clearInterval(timer);
-  }, [items.length, lastId, live]);
-
+function CaptionStack({ items }: { items: CaptionEntry[] }) {
   if (items.length === 0) return null;
-  const item = items[Math.min(index, items.length - 1)];
+  const visible = items.slice(-CAPTION_SLOTS);
+  const newestIndex = visible.length - 1;
 
   return (
-    <div className="glass-panel relative mx-auto mb-2 max-w-2xl rounded-2xl px-5 py-2.5 text-center text-sm leading-relaxed text-slate-700">
-      <p key={item.id} className="caption-swap line-clamp-3">
-        <span
-          className={cn(
-            "font-medium",
-            item.role === "assistant" ? "text-orange-500" : "text-sky-600",
-          )}
-        >
-          {item.role === "assistant" ? "猫猫老师：" : "我："}
-        </span>
-        {item.text}
-      </p>
-      {items.length > 1 ? (
-        <div className="mt-1 flex justify-center gap-1">
-          {items.map((entry, dotIndex) => (
-            <span
-              key={entry.id}
-              className={cn(
-                "h-1 w-1 rounded-full transition",
-                dotIndex === index ? "bg-slate-500" : "bg-slate-300/70",
-              )}
-            />
-          ))}
-        </div>
-      ) : null}
+    <div className="relative mx-auto mb-2 h-[5.75rem] w-[calc(100%-2rem)] max-w-2xl overflow-hidden">
+      {visible.map((entry, index) => {
+        const current = index === newestIndex;
+        return (
+          <div
+            key={entry.id}
+            className={cn(
+              "glass-panel caption-slot absolute inset-0 flex items-center justify-center rounded-2xl px-5 py-2.5 text-center text-sm leading-relaxed text-slate-700",
+              current && "caption-enter",
+            )}
+            style={{
+              transform: current ? "translateY(0)" : "translateY(-100%)",
+              opacity: current ? 1 : 0,
+            }}
+          >
+            <p className="line-clamp-3">
+              <span
+                className={cn(
+                  "font-medium",
+                  entry.role === "assistant" ? "text-orange-500" : "text-sky-600",
+                )}
+              >
+                {entry.role === "assistant" ? "猫猫老师：" : "我："}
+              </span>
+              {entry.text}
+            </p>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -250,7 +237,7 @@ export function CallStage({
         </div>
       </div>
 
-      <CaptionCarousel items={captions} />
+      <CaptionStack items={captions} />
 
       <div className="relative flex items-center justify-center gap-3 px-3 pb-4 pt-1">
         <div className="glass-panel flex items-center gap-0.5 rounded-full p-1">
