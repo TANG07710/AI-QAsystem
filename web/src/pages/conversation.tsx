@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowUp, Lightbulb, Loader2, Mic, PanelLeftClose, RefreshCw, SkipForward, Sparkles, TrendingDown, TrendingUp } from "lucide-react";
+import { ArrowLeft, ArrowUp, Lightbulb, Loader2, Mic, PanelLeftClose, RefreshCw, SkipForward, Sparkles, Square, TrendingDown, TrendingUp } from "lucide-react";
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { EvaluationCard } from "../components/evaluation-card";
@@ -30,6 +30,7 @@ import {
   type Voice,
 } from "../lib/speech";
 import { LiveListener } from "../lib/live-mic";
+import { startDictation, type DictationSession } from "../lib/dictation";
 
 const VERDICT_TONES: Record<string, "success" | "warning" | "danger"> = {
   基本正确: "success",
@@ -114,6 +115,9 @@ export function ConversationPage() {
   const [micOn, setMicOn] = useState(false);
   const [liveText, setLiveText] = useState("");
   const [recorderState, setRecorderState] = useState<"idle" | "recording" | "transcribing">("idle");
+  const [dictationState, setDictationState] = useState<
+    "idle" | "starting" | "recording" | "transcribing"
+  >("idle");
   const [callMode, setCallMode] = useState(false);
   const [panelOpen, setPanelOpen] = useState(true);
   const [callSeconds, setCallSeconds] = useState(0);
@@ -141,6 +145,8 @@ export function ConversationPage() {
   const callModeRef = useRef(callMode);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const dictationRef = useRef<DictationSession | null>(null);
+  const mountedRef = useRef(true);
   voiceRef.current = voice;
   busyRef.current = busy;
   playStateRef.current = playState;
@@ -148,6 +154,7 @@ export function ConversationPage() {
   callModeRef.current = callMode;
 
   useEffect(() => {
+    mountedRef.current = true;
     const player = new VoicePlayer();
     player.onStateChange = setPlayState;
     player.onLevel = (value) => levelBus.emit(value);
@@ -171,6 +178,9 @@ export function ConversationPage() {
     listenerRef.current = listener;
     void listVoices().then(setVoices).catch(() => {});
     return () => {
+      mountedRef.current = false;
+      dictationRef.current?.cancel();
+      dictationRef.current = null;
       player.stop();
       listener.stop();
       abortRef.current?.abort();
@@ -440,10 +450,8 @@ export function ConversationPage() {
       let pending: Blob | null = blob;
       while (pending) {
         const text = (await transcribe(pending, stackHintRef.current)).trim();
-        if (text) {
-          if (callModeRef.current) await voiceSendRef.current(text);
-          else appendDictation(text);
-        } else setError("没有听清，请再说一次");
+        if (text) await voiceSendRef.current(text);
+        else setError("没有听清，请再说一次");
         pending = queuedUtteranceRef.current;
         queuedUtteranceRef.current = null;
       }
@@ -512,6 +520,53 @@ export function ConversationPage() {
     void startListening();
   }
 
+  async function toggleDictation() {
+    if (dictationState === "recording") {
+      const session = dictationRef.current;
+      dictationRef.current = null;
+      setDictationState("transcribing");
+      try {
+        if (!session) throw new Error("录音已中断，请重试");
+        const blob = await session.stop();
+        if (!mountedRef.current) return;
+        const text = (await transcribe(blob, stackHintRef.current)).trim();
+        if (text) appendDictation(text);
+        else setError("没有听清，请再说一次");
+      } catch (exc) {
+        if (mountedRef.current) {
+          setError(exc instanceof Error ? exc.message : "语音识别失败，请重试");
+        }
+      } finally {
+        if (mountedRef.current) setDictationState("idle");
+      }
+      return;
+    }
+    if (dictationState !== "idle") return;
+    setDictationState("starting");
+    try {
+      const session = await startDictation();
+      if (!mountedRef.current) {
+        session.cancel();
+        return;
+      }
+      dictationRef.current = session;
+      setError(null);
+      setDictationState("recording");
+    } catch (exc) {
+      if (!mountedRef.current) return;
+      dictationRef.current = null;
+      setDictationState("idle");
+      const denied = exc instanceof DOMException && exc.name === "NotAllowedError";
+      setError(
+        denied
+          ? "麦克风未授权，请在地址栏允许麦克风后重试"
+          : exc instanceof Error
+            ? exc.message
+            : "麦克风不可用，可以继续用文字输入",
+      );
+    }
+  }
+
   async function enableCamera(): Promise<void> {
     if (!navigator.mediaDevices?.getUserMedia) {
       setCameraBlocked(true);
@@ -544,6 +599,10 @@ export function ConversationPage() {
 
   function endCall() {
     playerRef.current?.stop();
+    listenerRef.current?.stop();
+    setMicOn(false);
+    setLiveText("");
+    setRecorderState("idle");
     cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
     cameraStreamRef.current = null;
     setCameraOn(false);
@@ -888,12 +947,12 @@ export function ConversationPage() {
             ? "正在生成提示…"
             : busy === "evaluate"
               ? "正在生成评估…"
-              : !callMode && micOn
-                ? recorderState === "transcribing"
-                  ? "正在识别语音…"
-                  : recorderState === "recording"
-                    ? "正在听你说…"
-                    : "正在听，说完会自动转成文字…"
+              : !callMode && dictationState !== "idle"
+                ? dictationState === "starting"
+                  ? "正在打开麦克风…"
+                  : dictationState === "recording"
+                    ? "正在录音，说完点停止结束"
+                    : "正在识别语音…"
                 : "Enter 发送 · Shift+Enter 换行";
 
   const composer = (
@@ -915,28 +974,36 @@ export function ConversationPage() {
       />
       <div className="mt-1.5 flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2 text-xs text-slate-400">
-          {!callMode && micOn ? <VoiceBars className="shrink-0" /> : null}
+          {!callMode && dictationState === "recording" ? (
+            <VoiceBars className="shrink-0" />
+          ) : null}
           <span className="truncate">{busyHint}</span>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {!callMode ? (
             <button
               type="button"
-              aria-label={micOn ? "停止语音输入" : "语音转文字"}
-              title={micOn ? "停止语音输入" : "语音转文字"}
-              disabled={!detail}
+              aria-label={dictationState === "recording" ? "结束录音并转文字" : "语音转文字"}
+              title={dictationState === "recording" ? "结束录音并转文字" : "语音转文字"}
+              disabled={
+                !detail ||
+                dictationState === "starting" ||
+                dictationState === "transcribing"
+              }
               className={cn(
-                "flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition disabled:opacity-40",
-                recorderState === "recording"
-                  ? "bg-rose-500 text-white"
-                  : micOn
-                    ? "bg-sky-50 text-sky-600 ring-1 ring-sky-200 hover:bg-sky-100"
+                "flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition disabled:opacity-60",
+                dictationState === "recording"
+                  ? "bg-rose-500 text-white shadow-sm shadow-rose-500/30 hover:bg-rose-600"
+                  : dictationState !== "idle"
+                    ? "bg-sky-50 text-sky-600 ring-1 ring-sky-200"
                     : "text-slate-400 hover:bg-slate-100 hover:text-slate-700",
               )}
-              onClick={toggleMic}
+              onClick={() => void toggleDictation()}
             >
-              {recorderState === "transcribing" ? (
+              {dictationState === "starting" || dictationState === "transcribing" ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
+              ) : dictationState === "recording" ? (
+                <Square className="h-3.5 w-3.5 fill-current" />
               ) : (
                 <Mic className="h-4 w-4" />
               )}
