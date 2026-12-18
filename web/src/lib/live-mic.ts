@@ -71,6 +71,7 @@ export class LiveListener {
   private frames: Float32Array[] = [];
   private silenceFrames = 0;
   private speechFrames = 0;
+  private voicedFrames = 0;
   private onsetStreak = 0;
   private partialCountdown = PARTIAL_EVERY;
   private cooldownUntil = 0;
@@ -133,6 +134,7 @@ export class LiveListener {
     this.preroll = [];
     this.silenceFrames = 0;
     this.speechFrames = 0;
+    this.voicedFrames = 0;
     this.onsetStreak = 0;
     this.processor?.disconnect();
     if (this.processor) this.processor.onaudioprocess = null;
@@ -158,7 +160,7 @@ export class LiveListener {
     for (let index = 0; index < frame.length; index += 1) sum += frame[index] * frame[index];
     const rms = Math.sqrt(sum / frame.length);
     inputLevel.value = Math.min(1, rms / 0.12);
-    const onset = this.speaking ? 0.03 : 0.014;
+    const onset = this.speaking ? 0.03 : 0.018;
     const release = this.speaking ? 0.02 : 0.009;
 
     if (this.state !== "speech") {
@@ -166,12 +168,13 @@ export class LiveListener {
       if (this.preroll.length > PREROLL_FRAMES) this.preroll.shift();
       const inCooldown = performance.now() < this.cooldownUntil;
       this.onsetStreak = !inCooldown && rms >= onset ? this.onsetStreak + 1 : 0;
-      const needed = this.speaking ? 3 : 1;
+      const needed = this.speaking ? 3 : 2;
       if (this.onsetStreak >= needed) {
         this.frames = [...this.preroll, frame];
         this.preroll = [];
         this.silenceFrames = 0;
         this.speechFrames = this.frames.length;
+        this.voicedFrames = this.frames.length;
         this.onsetStreak = 0;
         this.partialCountdown = PARTIAL_EVERY;
         this.setState("speech");
@@ -182,6 +185,7 @@ export class LiveListener {
 
     this.frames.push(frame);
     this.speechFrames += 1;
+    if (rms >= release) this.voicedFrames += 1;
     this.silenceFrames = rms < release ? this.silenceFrames + 1 : 0;
     this.partialCountdown -= 1;
     if (this.partialCountdown <= 0 && this.speechFrames >= 10) {
@@ -200,18 +204,27 @@ export class LiveListener {
     else this.preroll = [];
   }
 
+  private resetUtterance(): void {
+    this.frames = [];
+    this.preroll = [];
+    this.silenceFrames = 0;
+    this.speechFrames = 0;
+    this.voicedFrames = 0;
+    this.onsetStreak = 0;
+  }
+
   private wav(frames: Float32Array[]): Blob {
     return encodeWav(frames, this.context?.sampleRate ?? 16000);
   }
 
   private finish(): void {
     const frames = this.frames;
-    this.frames = [];
-    this.silenceFrames = 0;
-    this.speechFrames = 0;
+    const voiced = this.voicedFrames;
+    const frameCount = this.frames.length;
+    this.resetUtterance();
     this.cooldownUntil = performance.now() + 400;
     this.setState("listening");
-    if (frames.length >= 6) {
+    if (frameCount >= 6 && voiced >= 4) {
       this.callbacks.onUtterance?.(this.wav(frames));
     }
   }

@@ -54,6 +54,19 @@ CHINESE_REWRITES = [
     (("够程", "勾程"), "Go 程序"),
 ]
 
+# Whisper 在静音、底噪或含糊音频上常幻觉出的片尾字幕/求赞类固定话术。
+HALLUCINATION_PATTERNS = [
+    re.compile(r"字幕志愿者"),
+    re.compile(r"字幕(由|制作|提供|翻译|校对|组)"),
+    re.compile(r"amara\.org", re.I),
+    re.compile(r"请不吝点赞"),
+    re.compile(r"(点赞|订阅|转发|打赏).{0,8}(支持|关注|频道|栏目)"),
+    re.compile(r"(谢谢|感谢)(大家)?(观看|收看)"),
+    re.compile(r"下期再见"),
+    re.compile(r"明镜|点点栏目"),
+    re.compile(r"以下(是|为)?(本期|视频)?字幕"),
+]
+
 
 def normalize_terms(text: str) -> str:
     """把 Whisper 常见的术语误写拉回词表，避免错误直接当成作答提交。"""
@@ -118,11 +131,44 @@ def _low_confidence(segments: list[dict]) -> bool:
     no_speech = sum(segment["no_speech_prob"] * weight for segment, weight in zip(segments, weights)) / total
     logprob = sum(segment["avg_logprob"] * weight for segment, weight in zip(segments, weights)) / total
     compression = max(segment["compression_ratio"] for segment in segments)
-    if no_speech > 0.65 and logprob < -0.45:
+    if no_speech > 0.6:
+        return True
+    if no_speech > 0.45 and logprob < -0.45:
         return True
     if logprob < -1.0:
         return True
     return compression > 2.6
+
+
+def looks_like_hallucination(text: str) -> bool:
+    compact = re.sub(r"\s+", "", text)
+    return any(pattern.search(compact) for pattern in HALLUCINATION_PATTERNS)
+
+
+def _trim_speech(audio: np.ndarray, sample_rate: int = 16000) -> np.ndarray | None:
+    """按 20ms 帧能量裁掉首尾静音，并丢掉几乎没有有效人声的片段。"""
+    frame = sample_rate // 50
+    count = len(audio) // frame
+    if count == 0:
+        return None
+    frames = audio[: count * frame].reshape(count, frame)
+    rms = np.sqrt(np.mean(frames * frames, axis=1))
+    peak = float(rms.max())
+    if peak < 0.008:
+        return None
+    threshold = max(0.005, peak * 0.12)
+    active_mask = rms >= threshold
+    active = int(active_mask.sum())
+    if active < 5 or active / count < 0.12:
+        return None
+    active_idx = np.flatnonzero(active_mask)
+    pad = int(0.15 * sample_rate)
+    start = max(0, int(active_idx[0]) * frame - pad)
+    end = min(len(audio), (int(active_idx[-1]) + 1) * frame + pad)
+    trimmed = audio[start:end]
+    if len(trimmed) < sample_rate // 2:
+        return None
+    return trimmed
 
 
 def clean_for_speech(text: str) -> str:
@@ -223,12 +269,15 @@ class SpeechService:
         audio = np.frombuffer(decoded.stdout, np.float32)
         if audio.size < 16000 // 2:
             raise ValueError("录音太短")
+        trimmed = _trim_speech(audio)
+        if trimmed is None:
+            return ""
         prompt = ASR_PROMPT if not hint else f"{ASR_PROMPT}{hint[:200]}"
         with self._lock:
             import mlx_whisper
 
             result = mlx_whisper.transcribe(
-                audio,
+                trimmed,
                 path_or_hf_repo=settings.asr_model,
                 language="zh",
                 initial_prompt=prompt,
@@ -237,10 +286,9 @@ class SpeechService:
         text = normalize_terms(result["text"].strip())
         if not text:
             return ""
-        rms = float(np.sqrt(np.mean(np.square(audio))))
         if (
-            rms < 0.0015
-            or looks_like_garbage(text)
+            looks_like_garbage(text)
+            or looks_like_hallucination(text)
             or _low_confidence(result.get("segments") or [])
         ):
             return ""
