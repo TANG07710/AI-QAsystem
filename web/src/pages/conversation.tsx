@@ -765,13 +765,13 @@ export function ConversationPage() {
       ) : null}
       {detail && reviewMessages.length === 0 && !pendingUser ? (
         <AssistantBlock>
-          {callMode ? (
-            <p>
-              说说你今天学了什么吧，比如看了哪些内容、哪里还不太明白。猫猫老师会顺着你的话像面试一样追问，帮你把知识点讲清楚，也会时不时出个小测帮你检验。
-            </p>
-          ) : (
-            <OpeningStream text="先说说你今天学了什么吧，刚看过的内容或还不太明白的地方都可以。我会顺着你的话帮你理清，也会时不时出个小测帮你检验。" />
-          )}
+          <OpeningStream
+            text={
+              callMode
+                ? "说说你今天学了什么吧，比如看了哪些内容、哪里还不太明白。猫猫老师会顺着你的话像面试一样追问，帮你把知识点讲清楚，也会时不时出个小测帮你检验。"
+                : "先说说你今天学了什么吧，刚看过的内容或还不太明白的地方都可以。我会顺着你的话帮你理清，也会时不时出个小测帮你检验。"
+            }
+          />
         </AssistantBlock>
       ) : null}
       {reviewMessages.map((message) => renderTextMessage(message))}
