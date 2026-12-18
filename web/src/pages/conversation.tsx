@@ -1,10 +1,10 @@
-import { ArrowLeft, Lightbulb, Loader2, PanelLeftClose, RefreshCw, Send, SkipForward, Sparkles, TrendingDown, TrendingUp } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowLeft, ArrowUp, Lightbulb, Loader2, PanelLeftClose, RefreshCw, SkipForward, Sparkles, TrendingDown, TrendingUp } from "lucide-react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { EvaluationCard } from "../components/evaluation-card";
 import { CallStage } from "../components/call-stage";
-import { TutorStage } from "../components/tutor-stage";
-import { Badge, Button, Card, Textarea } from "../components/ui";
+import { ChatText } from "../components/chat-text";
+import { Badge, Button } from "../components/ui";
 import { cn } from "../lib/cn";
 import {
   api,
@@ -44,6 +44,44 @@ function isScopeConfirm(text: string) {
   return SCOPE_CONFIRM_TEXT.test(text.replace(/\s+/g, ""));
 }
 
+const CHIP_CLASS =
+  "inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50";
+
+function TypingDots() {
+  return (
+    <span className="inline-flex items-center gap-1 py-1.5" aria-label="正在思考">
+      {[0, 1, 2].map((index) => (
+        <span
+          key={index}
+          className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-400"
+          style={{ animationDelay: `${index * 0.15}s` }}
+        />
+      ))}
+    </span>
+  );
+}
+
+function AssistantBlock({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex gap-3">
+      <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sky-50 text-sky-600 ring-1 ring-sky-100">
+        <Sparkles className="h-3.5 w-3.5" />
+      </span>
+      <div className="min-w-0 flex-1 space-y-2 text-[15px] leading-7 text-slate-800">{children}</div>
+    </div>
+  );
+}
+
+function UserBubble({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex justify-end">
+      <div className="max-w-[80%] rounded-2xl rounded-br-md bg-[#e3eefc] px-4 py-2.5 text-[15px] leading-6 whitespace-pre-wrap text-slate-800">
+        {children}
+      </div>
+    </div>
+  );
+}
+
 function shift(difficulty: string, delta: number): string {
   const index = LEVELS.indexOf(difficulty);
   return LEVELS[Math.min(LEVELS.length - 1, Math.max(0, (index < 0 ? 1 : index) + delta))];
@@ -58,7 +96,7 @@ export function ConversationPage() {
   const [detail, setDetail] = useState<ConversationDetail | null>(null);
   const [mode, setMode] = useState<"考察" | "答疑">("考察");
   const [input, setInput] = useState("");
-  const [draft, setDraft] = useState("");
+  const [pendingUser, setPendingUser] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [streamText, setStreamText] = useState("");
   const [evaluation, setEvaluation] = useState<Evaluation | null>(null);
@@ -94,10 +132,14 @@ export function ConversationPage() {
   const autoCallRef = useRef(false);
   const voiceSendRef = useRef<(text: string) => Promise<void>>(async () => {});
   const stackHintRef = useRef("");
+  const callModeRef = useRef(callMode);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const endRef = useRef<HTMLDivElement>(null);
   voiceRef.current = voice;
   busyRef.current = busy;
   playStateRef.current = playState;
   recorderStateRef.current = recorderState;
+  callModeRef.current = callMode;
 
   useEffect(() => {
     const player = new VoicePlayer();
@@ -154,7 +196,7 @@ export function ConversationPage() {
   }, [callMode]);
 
   const speak = useCallback((text: string | null | undefined) => {
-    if (!text) return;
+    if (!text || !callModeRef.current) return;
     void playerRef.current?.speak(text, voiceRef.current);
   }, []);
 
@@ -175,6 +217,17 @@ export function ConversationPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    const element = composerRef.current;
+    if (!element) return;
+    element.style.height = "auto";
+    element.style.height = `${Math.min(element.scrollHeight, 180)}px`;
+  }, [input]);
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: "end" });
+  }, [detail?.messages.length, detail?.questions.length, streamText, busy, pendingUser]);
 
   // 从工种页选「会话式」进入时直接拉起通话；只清 autoCall，保留返回来源。
   useEffect(() => {
@@ -209,6 +262,7 @@ export function ConversationPage() {
         abortRef.current = null;
         setBusy(null);
         setStreamText("");
+        setPendingUser(null);
       }
     }
   }
@@ -243,7 +297,6 @@ export function ConversationPage() {
   }
 
   const current: QuestionDetail | null = detail?.questions.at(-1) ?? null;
-  const previous: QuestionDetail[] = detail?.questions.slice(0, -1) ?? [];
   const currentAnswer: Answer | null = current?.answers.at(-1) ?? null;
   const unlockMessages: Message[] =
     detail?.messages.filter((message) => message.kind === "unlock" && message.question_id === current?.id) ??
@@ -253,21 +306,24 @@ export function ConversationPage() {
 
   const streamingStem = extractPartialField(streamText, "stem");
   const streamingComment = extractPartialField(streamText, "comment");
+  const streamingUnlock = extractPartialField(streamText, "content");
 
   const stackHint = detail?.conversation.title ?? "";
   stackHintRef.current = stackHint;
 
   function startSpeech(): void {
+    if (!callModeRef.current) return;
     speechEnabledRef.current = true;
     playerRef.current?.stop();
   }
 
   async function messageAction(content: string): Promise<string> {
+    setPendingUser(content);
     startSpeech();
     let captured = "";
     let prefixed = false;
     const streamer = new SentenceStreamer((sentence) => {
-      if (!speechEnabledRef.current) return;
+      if (!speechEnabledRef.current || !callModeRef.current) return;
       const uncovered = !prefixed && captured.startsWith(NOT_COVERED);
       prefixed = true;
       playerRef.current?.enqueue(
@@ -307,13 +363,14 @@ export function ConversationPage() {
   }
 
   async function answerAction(question: QuestionDetail, content: string) {
+    setPendingUser(content);
     startSpeech();
     let parsed = "";
     let verdict = "";
     let heard = 0;
     let verdictEmitted = false;
     const streamer = new SentenceStreamer((sentence) => {
-      if (!speechEnabledRef.current) return;
+      if (!speechEnabledRef.current || !callModeRef.current) return;
       const head = !verdictEmitted && verdict ? `你的回答${verdict}。` : "";
       if (head) verdictEmitted = true;
       playerRef.current?.enqueue(head + sentence, voiceRef.current);
@@ -330,7 +387,7 @@ export function ConversationPage() {
     }, abortRef.current?.signal);
     streamer.flush();
     const answer = final.answer as { verdict?: string; comment?: string } | undefined;
-    if (answer?.verdict && !verdictEmitted) {
+    if (answer?.verdict && !verdictEmitted && callModeRef.current) {
       playerRef.current?.enqueue(`你的回答${answer.verdict}。`, voiceRef.current);
     }
   }
@@ -535,167 +592,165 @@ export function ConversationPage() {
     </Button>
   );
 
-  const body = (
-    <>
-      {error ? <p className="text-sm text-rose-600">{error}</p> : null}
+  function submitInput() {
+    const content = input.trim();
+    if (!content || busy !== null || !detail) return;
+    if (scoping) {
+      if (scopeReady && isScopeConfirm(content)) {
+        void run("question", async () => {
+          await sendWithRestore(setInput, content, () => confirmScope());
+        });
+        return;
+      }
+      void run("message", async () => {
+        await sendWithRestore(setInput, content, () => messageAction(content));
+      });
+      return;
+    }
+    if (mode === "答疑" || !current || currentAnswer?.verdict || current.skipped) {
+      void run("message", async () => {
+        await sendWithRestore(setInput, content, () => messageAction(content));
+      });
+      return;
+    }
+    void run("answer", async () => {
+      await sendWithRestore(setInput, content, () => answerAction(current, content));
+    });
+  }
 
-      {callMode ? null : (
-        <TutorStage
-          voices={voices}
-          voice={voice}
-          onVoiceChange={(next) => {
-            setVoice(next);
-            playerRef.current?.stop();
-          }}
-          playState={playState}
-          recorderState={recorderState}
-          micOn={micOn}
-          liveText={liveText}
-          statusHint={statusHint}
-          onToggleMic={toggleMic}
-          onStopSpeaking={() => {
-            speechEnabledRef.current = false;
-            playerRef.current?.stop();
-          }}
-          onStartCall={() => startCall()}
-        />
-      )}
+  function askNext(difficulty?: string) {
+    void run("question", async () => {
+      if (current && !currentAnswer?.verdict) await api.skipQuestion(current.id);
+      speakQuestion(await ask(difficulty));
+    });
+  }
 
-      {scoping || mode === "答疑" ? (
-        <section className="space-y-3">
-          {detail?.messages
-            .filter((message) => message.kind === "text")
-            .map((message) => {
-              const text = message.content;
-              const uncovered =
-                message.role === "assistant" && text.startsWith(NOT_COVERED);
-              return (
-                <div
-                  key={message.id}
-                  className={
-                    message.role === "user"
-                      ? "ml-auto max-w-[80%] rounded-xl bg-slate-900 px-4 py-2 text-sm text-white"
-                      : "max-w-[80%] rounded-xl bg-white px-4 py-2 text-sm text-slate-700 ring-1 ring-slate-200"
-                  }
-                >
-                  {uncovered ? (
-                    <p className="text-xs font-medium text-amber-600">此回答未基于你的资料</p>
-                  ) : null}
-                  <p className="whitespace-pre-wrap">
-                    {uncovered ? text.slice(NOT_COVERED.length).trimStart() : text}
-                  </p>
-                </div>
-              );
-            })}
-          {busy === "message" && streamText ? (
-            <div className="max-w-[80%] rounded-xl bg-white px-4 py-2 text-sm text-slate-700 ring-1 ring-slate-200">
-              {streamText.startsWith(NOT_COVERED) ? (
-                <p className="text-xs font-medium text-amber-600">此回答未基于你的资料</p>
-              ) : null}
-              <p className="whitespace-pre-wrap">
-                {streamText.startsWith(NOT_COVERED)
-                  ? streamText.slice(NOT_COVERED.length).trimStart()
-                  : streamText}
-              </p>
-            </div>
-          ) : null}
-        </section>
-      ) : null}
+  function startUnlock() {
+    if (!current) return;
+    void run("unlock", async () => {
+      startSpeech();
+      let parsed = "";
+      let heard = 0;
+      const streamer = new SentenceStreamer((sentence) => {
+        if (!speechEnabledRef.current || !callModeRef.current) return;
+        playerRef.current?.enqueue(sentence, voiceRef.current);
+      });
+      await streamEvents(
+        `/api/questions/${current.id}/unlock`,
+        undefined,
+        (delta) => {
+          parsed += delta;
+          onDelta(delta);
+          const content = extractPartialField(parsed, "content");
+          if (content && content.length > heard) {
+            streamer.push(content.slice(heard));
+            heard = content.length;
+          }
+        },
+        abortRef.current?.signal,
+      );
+      streamer.flush();
+    });
+  }
 
-      {scoping ? (
-        <Card className="space-y-3">
-          <p className="text-sm text-slate-600">说说你这次学了什么，我会从资料里找出对应章节。</p>
-          <Textarea
-            rows={3}
-            placeholder="例如：我今天学了 Go 的函数和 defer"
-            value={input}
-            onChange={(event) => setInput(event.target.value)}
-          />
-          <div className="flex gap-2">
-            <Button
-              disabled={!input.trim() || busy !== null}
-              onClick={() => {
-                const content = input.trim();
-                if (scopeReady && isScopeConfirm(content)) {
-                  void run("question", async () => {
-                    await sendWithRestore(setInput, content, () => confirmScope());
-                  });
-                  return;
-                }
-                void run("message", async () => {
-                  await sendWithRestore(setInput, content, () => messageAction(content));
-                });
-              }}
+  type TimelineEntry =
+    | { type: "message"; at: string; message: Message }
+    | { type: "question"; at: string; question: QuestionDetail; index: number };
+
+  const timeline: TimelineEntry[] = detail
+    ? [
+        ...detail.messages
+          .filter((message) => message.kind === "text")
+          .map((message) => ({ type: "message" as const, at: message.created_at, message })),
+        ...detail.questions.map((question, index) => ({
+          type: "question" as const,
+          at: question.created_at,
+          question,
+          index,
+        })),
+      ].sort((left, right) => left.at.localeCompare(right.at))
+    : [];
+
+  function renderTextMessage(message: Message) {
+    if (message.role === "user") {
+      return <UserBubble key={`m-${message.id}`}>{message.content}</UserBubble>;
+    }
+    const uncovered = message.content.startsWith(NOT_COVERED);
+    const body = uncovered ? message.content.slice(NOT_COVERED.length).trimStart() : message.content;
+    return (
+      <AssistantBlock key={`m-${message.id}`}>
+        {uncovered ? <p className="text-xs font-medium text-amber-600">此回答未基于你的资料</p> : null}
+        <ChatText text={body} />
+      </AssistantBlock>
+    );
+  }
+
+  function renderQuestion(question: QuestionDetail, index: number) {
+    const answer = question.answers.at(-1) ?? null;
+    const unlocks =
+      detail?.messages.filter(
+        (message) => message.kind === "unlock" && message.question_id === question.id,
+      ) ?? [];
+    const isCurrent = question.id === current?.id;
+    return (
+      <Fragment key={`q-${question.id}`}>
+        <AssistantBlock>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+            <span className="font-medium text-slate-600">第 {index + 1} 题</span>
+            <Badge tone="info">{question.difficulty}</Badge>
+            {question.chapter_title ? <span>章节：{question.chapter_title}</span> : null}
+            {question.skipped ? <Badge tone="warning">已跳过，不计分</Badge> : null}
+          </div>
+          <ChatText text={question.stem} className="text-[15px] text-slate-900" />
+          <p className="text-xs leading-5 text-slate-500">考察点：{question.points.join("；")}</p>
+          {unlocks.map((message, unlockIndex) => (
+            <div
+              key={message.id}
+              className="rounded-2xl border border-amber-100 bg-amber-50/70 px-4 py-3"
             >
-              {busy === "message" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-              发送
-            </Button>
-            {scopeReady ? (
-              <Button
-                variant="secondary"
-                disabled={busy !== null}
-                onClick={() =>
-                  void run("question", async () => {
-                    await confirmScope();
-                  })
-                }
-              >
-                确认范围，开始出题
-              </Button>
-            ) : null}
-          </div>
-        </Card>
-      ) : null}
-
-      {busy === "question" && streamingStem ? (
-        <Card>
-          <p className="text-xs text-slate-400">正在出题…</p>
-          <p className="mt-2 text-sm">{streamingStem}</p>
-        </Card>
-      ) : null}
-
-      {mode === "考察" && current ? (
-        <Card className="space-y-4">
-          <div className="flex items-center gap-2">
-            <Badge tone="info">{current.difficulty}</Badge>
-            {current.chapter_title ? (
-              <span className="text-xs text-slate-500">章节：{current.chapter_title}</span>
-            ) : null}
-            {current.skipped ? <Badge tone="warning">已跳过，不计分</Badge> : null}
-            <span className="text-xs text-slate-400">第 {detail?.questions.length} 题</span>
-          </div>
-          <p className="text-base font-medium">{current.stem}</p>
-          <p className="text-xs text-slate-500">考察点：{current.points.join("；")}</p>
-
-          {unlockMessages.map((message, index) => (
-            <div key={message.id} className="rounded-lg bg-amber-50 p-3">
               <p className="text-xs font-medium text-amber-700">
-                第 {index + 1} 级 {["提示", "思路", "完整答案"][index]}
+                第 {unlockIndex + 1} 级 {["提示", "思路", "完整答案"][unlockIndex]}
               </p>
-              <p className="mt-1 whitespace-pre-wrap text-sm text-amber-900">{message.content}</p>
+              <ChatText text={message.content} className="mt-1 text-sm leading-6 text-amber-900" />
             </div>
           ))}
-
-          {currentAnswer?.verdict ? (
-            <div className="space-y-2 rounded-lg bg-slate-50 p-4">
-              <div className="flex items-center gap-2">
-                <Badge tone={VERDICT_TONES[currentAnswer.verdict] ?? "neutral"}>
-                  {currentAnswer.verdict}
-                </Badge>
-                <span className="text-xs text-slate-400">你的作答：{currentAnswer.content}</span>
-              </div>
-              <p className="text-sm text-slate-700">
-                {busy === "answer" && streamingComment ? streamingComment : currentAnswer.comment}
+          {isCurrent && busy === "unlock" ? (
+            <div className="rounded-2xl border border-amber-100 bg-amber-50/70 px-4 py-3">
+              <p className="text-xs font-medium text-amber-700">
+                第 {unlocks.length + 1} 级 {["提示", "思路", "完整答案"][unlocks.length]}
               </p>
-              <p className="text-sm text-slate-600">参考答案：{currentAnswer.reference_answer}</p>
-              {currentAnswer.citation_sources.length > 0 ? (
-                <details className="text-xs">
-                  <summary className="cursor-pointer text-slate-500">
-                    引用 {currentAnswer.citation_sources.length} 处原文
+              {streamingUnlock ? (
+                <ChatText text={streamingUnlock} className="mt-1 text-sm leading-6 text-amber-900" />
+              ) : (
+                <TypingDots />
+              )}
+            </div>
+          ) : null}
+        </AssistantBlock>
+        {answer ? (
+          <>
+            <UserBubble>{answer.content}</UserBubble>
+            <AssistantBlock>
+              {answer.verdict ? (
+                <div className="flex items-center gap-2">
+                  <Badge tone={VERDICT_TONES[answer.verdict] ?? "neutral"}>{answer.verdict}</Badge>
+                </div>
+              ) : null}
+              {answer.comment ? <ChatText text={answer.comment} /> : null}
+              {answer.reference_answer ? (
+                <div className="rounded-2xl border border-slate-200 bg-white/80 px-4 py-3">
+                  <p className="text-xs font-medium text-slate-500">参考答案</p>
+                  <ChatText text={answer.reference_answer} className="mt-1" />
+                </div>
+              ) : null}
+              {answer.citation_sources.length > 0 ? (
+                <details className="text-xs text-slate-500">
+                  <summary className="cursor-pointer select-none hover:text-slate-700">
+                    引用 {answer.citation_sources.length} 处原文
                   </summary>
                   <div className="mt-2 space-y-2">
-                    {currentAnswer.citation_sources.map((source) => (
-                      <div key={source.label} className="rounded-lg bg-white p-2 ring-1 ring-slate-200">
+                    {answer.citation_sources.map((source) => (
+                      <div key={source.label} className="rounded-xl bg-white p-2.5 ring-1 ring-slate-200">
                         <p className="text-slate-500">
                           {source.material_title}
                           {source.page ? ` · 第 ${source.page} 页` : ""}
@@ -707,217 +762,193 @@ export function ConversationPage() {
                   </div>
                 </details>
               ) : null}
-            </div>
-          ) : (
-            <div className="space-y-2">
-              <Textarea
-                rows={4}
-                placeholder="写下你的理解，答不上来可以先点提示"
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
-              />
-              {busy === "answer" && streamingComment ? (
-                <p className="text-sm text-slate-500">{streamingComment}</p>
-              ) : null}
-            </div>
-          )}
+            </AssistantBlock>
+          </>
+        ) : null}
+      </Fragment>
+    );
+  }
 
-          <div className="flex flex-wrap gap-2">
-            {!currentAnswer?.verdict ? (
-              <Button
-                disabled={!draft.trim() || busy !== null || current.skipped}
-                onClick={() =>
-                  void run("answer", async () => {
-                    const content = draft.trim();
-                    await sendWithRestore(setDraft, content, () => answerAction(current, content));
-                  })
-                }
-              >
-                {busy === "answer" ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                提交作答
-              </Button>
-            ) : null}
+  const streamingFile = (text: string) =>
+    text.startsWith(NOT_COVERED) ? text.slice(NOT_COVERED.length).trimStart() : text;
 
-            {unlockMessages.length < 3 ? (
-              <Button
-                variant="secondary"
-                disabled={busy !== null}
-                onClick={() =>
-                  void run("unlock", async () => {
-                    startSpeech();
-                    let parsed = "";
-                    let heard = 0;
-                    const streamer = new SentenceStreamer((sentence) => {
-                      if (!speechEnabledRef.current) return;
-                      playerRef.current?.enqueue(sentence, voiceRef.current);
-                    });
-                    await streamEvents(
-                      `/api/questions/${current.id}/unlock`,
-                      undefined,
-                      (delta) => {
-                        parsed += delta;
-                        onDelta(delta);
-                        const content = extractPartialField(parsed, "content");
-                        if (content && content.length > heard) {
-                          streamer.push(content.slice(heard));
-                          heard = content.length;
-                        }
-                      },
-                      abortRef.current?.signal,
-                    );
-                    streamer.flush();
-                  })
-                }
-              >
-                <Lightbulb className="h-4 w-4" />
-                {["提示", "思路", "完整答案"][unlockMessages.length]}
-              </Button>
-            ) : null}
-
-            <Button
-              variant="ghost"
-              disabled={busy !== null}
-              onClick={() =>
-                void run("question", async () => {
-                  if (!currentAnswer?.verdict) await api.skipQuestion(current.id);
-                  speakQuestion(await ask());
-                })
-              }
-            >
-              <RefreshCw className="h-4 w-4" />
-              换一题
-            </Button>
-
-            <Button
-              variant="ghost"
-              disabled={busy !== null}
-              onClick={() =>
-                void run("question", async () => {
-                  if (!currentAnswer?.verdict) await api.skipQuestion(current.id);
-                  speakQuestion(await ask(shift(current.difficulty, -1)));
-                })
-              }
-            >
-              <TrendingDown className="h-4 w-4" />
-              太难
-            </Button>
-
-            <Button
-              variant="ghost"
-              disabled={busy !== null}
-              onClick={() =>
-                void run("question", async () => {
-                  if (!currentAnswer?.verdict) await api.skipQuestion(current.id);
-                  speakQuestion(await ask(shift(current.difficulty, 1)));
-                })
-              }
-            >
-              <TrendingUp className="h-4 w-4" />
-              太简单
-            </Button>
-
-            {!currentAnswer?.verdict && !current.skipped ? (
-              <Button
-                variant="ghost"
-                disabled={busy !== null}
-                onClick={() => void run("skip", () => api.skipQuestion(current.id))}
-              >
-                <SkipForward className="h-4 w-4" />
-                跳过
-              </Button>
-            ) : null}
-          </div>
-        </Card>
+  const chatLog = (
+    <>
+      {!detail && !error ? (
+        <AssistantBlock>
+          <TypingDots />
+        </AssistantBlock>
       ) : null}
-
-      {!scoping && previous.length > 0 ? (
-        <section className="space-y-3">
-          <h2 className="text-base font-semibold">此前作答（{previous.length} 题）</h2>
-          {previous.map((question, index) => {
-            const answer = question.answers.at(-1) ?? null;
-            return (
-              <details key={question.id} className="rounded-xl bg-white ring-1 ring-slate-200">
-                <summary className="flex cursor-pointer items-center gap-2 px-4 py-3 text-sm">
-                  <span className="shrink-0 text-xs text-slate-400">第 {index + 1} 题</span>
-                  <span className="min-w-0 flex-1 truncate font-medium">{question.stem}</span>
-                  {answer?.verdict ? (
-                    <Badge tone={VERDICT_TONES[answer.verdict] ?? "neutral"}>{answer.verdict}</Badge>
-                  ) : question.skipped ? (
-                    <Badge tone="warning">已跳过</Badge>
-                  ) : null}
-                </summary>
-                <div className="space-y-2 border-t border-slate-100 px-4 py-3 text-sm">
-                  <p className="text-xs text-slate-500">
-                    {question.chapter_title ? `章节：${question.chapter_title} · ` : ""}
-                    {question.difficulty} · 考察点：{question.points.join("；")}
-                  </p>
-                  {answer ? (
-                    <>
-                      <p className="text-slate-700">你的作答：{answer.content}</p>
-                      {answer.comment ? <p className="text-slate-700">{answer.comment}</p> : null}
-                      {answer.reference_answer ? (
-                        <p className="text-slate-600">参考答案：{answer.reference_answer}</p>
-                      ) : null}
-                      {answer.citation_sources.length > 0 ? (
-                        <details className="text-xs">
-                          <summary className="cursor-pointer text-slate-500">
-                            引用 {answer.citation_sources.length} 处原文
-                          </summary>
-                          <div className="mt-2 space-y-2">
-                            {answer.citation_sources.map((source) => (
-                              <div
-                                key={source.label}
-                                className="rounded-lg bg-slate-50 p-2 ring-1 ring-slate-200"
-                              >
-                                <p className="text-slate-500">
-                                  {source.material_title}
-                                  {source.page ? ` · 第 ${source.page} 页` : ""}
-                                  {source.heading_path ? ` · ${source.heading_path}` : ""}
-                                </p>
-                                <p className="mt-1 whitespace-pre-wrap text-slate-700">{source.text}</p>
-                              </div>
-                            ))}
-                          </div>
-                        </details>
-                      ) : null}
-                    </>
-                  ) : (
-                    <p className="text-slate-500">这题没有作答，已跳过。</p>
-                  )}
-                </div>
-              </details>
-            );
-          })}
-        </section>
+      {scoping ? (
+        <AssistantBlock>
+          <p>说说你这次学了什么，我会从资料里找到对应章节。</p>
+        </AssistantBlock>
       ) : null}
-
-      {!scoping && mode === "答疑" ? (
-        <Card className="space-y-3">
-          <p className="text-sm text-slate-600">
-            有不懂的可以直接问，我会基于你的资料回答。答疑内容不计入评分。
-          </p>
-          <Textarea
-            rows={2}
-            placeholder="提问…"
-            value={input}
-            onChange={(event) => setInput(event.target.value)}
-          />
-          <Button
-            disabled={!input.trim() || busy !== null}
-            onClick={() =>
-              void run("message", async () => {
-                const content = input.trim();
-                await sendWithRestore(setInput, content, () => messageAction(content));
-              })
-            }
-          >
-            {busy === "message" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-            提问
-          </Button>
-        </Card>
+      {timeline.map((entry) =>
+        entry.type === "message"
+          ? renderTextMessage(entry.message)
+          : mode === "考察"
+            ? renderQuestion(entry.question, entry.index)
+            : null,
+      )}
+      {pendingUser ? <UserBubble>{pendingUser}</UserBubble> : null}
+      {busy === "question" ? (
+        <AssistantBlock>
+          <p className="text-xs text-slate-400">正在出题…</p>
+          {streamingStem ? <ChatText text={streamingStem} className="text-slate-900" /> : <TypingDots />}
+        </AssistantBlock>
       ) : null}
-
+      {busy === "answer" ? (
+        <AssistantBlock>
+          <p className="text-xs text-slate-400">正在评阅…</p>
+          {streamingComment ? <ChatText text={streamingComment} /> : <TypingDots />}
+        </AssistantBlock>
+      ) : null}
+      {busy === "message" ? (
+        <AssistantBlock>
+          {streamText.startsWith(NOT_COVERED) ? (
+            <p className="text-xs font-medium text-amber-600">此回答未基于你的资料</p>
+          ) : null}
+          {streamText ? <ChatText text={streamingFile(streamText)} /> : <TypingDots />}
+        </AssistantBlock>
+      ) : null}
+      {busy === "evaluate" ? (
+        <AssistantBlock>
+          <p className="text-xs text-slate-400">正在生成评估…</p>
+          <TypingDots />
+        </AssistantBlock>
+      ) : null}
       {evaluation ? <EvaluationCard evaluation={evaluation} /> : null}
+      <div ref={endRef} />
+    </>
+  );
+
+  const composerPlaceholder = scoping
+    ? "说说你这次学了什么，例如：今天学了 Go 的函数和 defer"
+    : mode === "答疑"
+      ? "有什么不懂的直接问…"
+      : current && !currentAnswer?.verdict && !current.skipped
+        ? "输入你的理解…"
+        : current
+          ? "针对这道题继续追问…"
+          : "输入你的问题…";
+
+  const busyHint =
+    busy === "question"
+      ? "正在出题…"
+      : busy === "answer"
+        ? "正在评阅…"
+        : busy === "message"
+          ? "鸭鸭老师正在回复…"
+          : busy === "unlock"
+            ? "正在生成提示…"
+            : busy === "evaluate"
+              ? "正在生成评估…"
+              : "Enter 发送 · Shift+Enter 换行";
+
+  const composer = (
+    <div className="rounded-[26px] border border-slate-200 bg-white px-4 py-3 shadow-[0_18px_40px_-28px_rgba(64,84,150,0.55)]">
+      <textarea
+        ref={composerRef}
+        rows={1}
+        value={input}
+        placeholder={composerPlaceholder}
+        disabled={!detail}
+        onChange={(event) => setInput(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            submitInput();
+          }
+        }}
+        className="max-h-[180px] w-full resize-none bg-transparent text-[15px] leading-6 text-slate-800 outline-none placeholder:text-slate-400"
+      />
+      <div className="mt-1.5 flex items-center justify-between gap-2">
+        <span className="truncate text-xs text-slate-400">{busyHint}</span>
+        <button
+          type="button"
+          aria-label="发送"
+          title="发送"
+          disabled={!input.trim() || busy !== null || !detail}
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-900 text-white transition hover:bg-slate-700 disabled:bg-slate-200 disabled:text-slate-400"
+          onClick={submitInput}
+        >
+          {busy === "question" || busy === "answer" || busy === "message" ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <ArrowUp className="h-4 w-4" />
+          )}
+        </button>
+      </div>
+    </div>
+  );
+
+  const suggestions =
+    scoping && scopeReady ? (
+      <div className="flex flex-wrap gap-2 pb-2">
+        <button
+          type="button"
+          className={CHIP_CLASS}
+          disabled={busy !== null}
+          onClick={() =>
+            void run("question", async () => {
+              await confirmScope();
+            })
+          }
+        >
+          <Sparkles className="h-3.5 w-3.5" />
+          确认范围，开始出题
+        </button>
+      </div>
+    ) : !scoping && mode === "考察" && current ? (
+      <div className="flex flex-wrap gap-2 pb-2">
+        {unlockMessages.length < 3 ? (
+          <button type="button" className={CHIP_CLASS} disabled={busy !== null} onClick={startUnlock}>
+            <Lightbulb className="h-3.5 w-3.5" />
+            {["提示", "思路", "完整答案"][unlockMessages.length]}
+          </button>
+        ) : null}
+        <button type="button" className={CHIP_CLASS} disabled={busy !== null} onClick={() => askNext()}>
+          <RefreshCw className="h-3.5 w-3.5" />
+          换一题
+        </button>
+        <button
+          type="button"
+          className={CHIP_CLASS}
+          disabled={busy !== null}
+          onClick={() => askNext(shift(current.difficulty, -1))}
+        >
+          <TrendingDown className="h-3.5 w-3.5" />
+          太难
+        </button>
+        <button
+          type="button"
+          className={CHIP_CLASS}
+          disabled={busy !== null}
+          onClick={() => askNext(shift(current.difficulty, 1))}
+        >
+          <TrendingUp className="h-3.5 w-3.5" />
+          太简单
+        </button>
+        {!currentAnswer?.verdict && !current.skipped ? (
+          <button
+            type="button"
+            className={CHIP_CLASS}
+            disabled={busy !== null}
+            onClick={() => void run("skip", () => api.skipQuestion(current.id))}
+          >
+            <SkipForward className="h-3.5 w-3.5" />
+            跳过
+          </button>
+        ) : null}
+      </div>
+    ) : null;
+
+  const inputArea = (
+    <>
+      {error ? <p className="mb-2 text-sm text-rose-600">{error}</p> : null}
+      {suggestions}
+      {composer}
     </>
   );
 
@@ -943,13 +974,12 @@ export function ConversationPage() {
                 <PanelLeftClose className="h-4 w-4" />
               </button>
             </div>
-            <div className="flex-1 space-y-4 overflow-y-auto px-3 pb-4 pt-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                {modeSwitch}
-                {evaluateButton}
-              </div>
-              {body}
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-3 pb-2 pt-1">
+              {modeSwitch}
+              {evaluateButton}
             </div>
+            <div className="flex-1 space-y-4 overflow-y-auto px-3 pb-2 pt-1">{chatLog}</div>
+            <div className="shrink-0 px-3 pb-3 pt-1">{inputArea}</div>
           </aside>
         ) : null}
         <div className="flex min-w-0 flex-1 flex-col">
@@ -1004,7 +1034,8 @@ export function ConversationPage() {
                   {modeSwitch}
                   {evaluateButton}
                 </div>
-                {body}
+                {chatLog}
+                {inputArea}
               </div>
             </div>
           ) : (
@@ -1033,25 +1064,30 @@ export function ConversationPage() {
   }
 
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-6">
-      <button
-        type="button"
-        className="inline-flex w-fit items-center gap-1 text-sm text-slate-500 hover:text-slate-900"
-        onClick={goBack}
-      >
-        <ArrowLeft className="h-4 w-4" />
-        返回上一级
-      </button>
-
-      <header className="flex items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold">{detail?.conversation.title || "对话"}</h1>
-        <div className="flex items-center gap-3">
+    <div className="mx-auto flex h-[calc(100vh-4rem)] max-w-3xl flex-col">
+      <header className="flex items-center gap-3 pb-2">
+        <button
+          type="button"
+          aria-label="返回上一级"
+          title="返回上一级"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/80 text-slate-500 ring-1 ring-slate-200 transition hover:bg-white hover:text-slate-900"
+          onClick={goBack}
+        >
+          <ArrowLeft className="h-4 w-4" />
+        </button>
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-lg font-semibold">{detail?.conversation.title || "对话"}</h1>
+          <p className="truncate text-xs text-slate-500">鸭鸭老师 · AI 出题助手</p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
           {modeSwitch}
           {evaluateButton}
         </div>
       </header>
 
-      {body}
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-1 py-4">{chatLog}</div>
+
+      <div className="shrink-0 pt-1">{inputArea}</div>
     </div>
   );
 }

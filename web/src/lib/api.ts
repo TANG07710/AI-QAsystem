@@ -124,6 +124,7 @@ export interface Message {
   kind: string;
   content: string;
   question_id: number | null;
+  created_at: string;
 }
 
 export interface CitationSource {
@@ -154,6 +155,7 @@ export interface Question {
   points: string[];
   difficulty: string;
   skipped: boolean;
+  created_at: string;
 }
 
 export interface QuestionDetail extends Question {

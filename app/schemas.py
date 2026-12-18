@@ -188,6 +188,11 @@ class MessageOut(BaseModel):
     kind: str
     content: str
     question_id: int | None
+    created_at: datetime
+
+    @field_serializer("created_at")
+    def _serialize_created_at(self, value: datetime) -> str:
+        return utc_iso(value)
 
 
 class AnswerCreate(BaseModel):
@@ -226,6 +231,11 @@ class QuestionOut(BaseModel):
     points: list[str]
     difficulty: str
     skipped: bool
+    created_at: datetime
+
+    @field_serializer("created_at")
+    def _serialize_created_at(self, value: datetime) -> str:
+        return utc_iso(value)
 
 
 class QuestionDetail(QuestionOut):
