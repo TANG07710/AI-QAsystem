@@ -1,4 +1,5 @@
 import { ICON_ALIASES, ICON_FILES } from "../lib/icon-map";
+import { jobColor } from "../lib/job-tone";
 import { cn } from "../lib/cn";
 
 const TONES = [
@@ -39,16 +40,22 @@ export function TechIcon({
   const src = iconSrc(name, icon);
   const box = size === "md" ? "h-10 w-10" : "h-8 w-8";
   if (src) {
-    // 工种图标自带渐变徽章底，直接铺满，不再套白色边框。
+    // 工种图标自带软糖质感底板，按工种色投柔和阴影。
     const badge = src.startsWith("/icons/jobs/");
+    const badgeColor = badge ? jobColor(name, icon) : null;
     return (
       <div
         className={cn(
           "flex shrink-0 items-center justify-center",
           badge
-            ? cn("overflow-hidden rounded-xl shadow-[0_8px_16px_-12px_rgba(30,58,138,0.6)]", box)
+            ? cn("overflow-hidden", size === "md" ? "rounded-[13px]" : "rounded-[9px]", box)
             : cn("rounded-lg border border-slate-200 bg-white p-1.5", box),
         )}
+        style={
+          badgeColor
+            ? { boxShadow: `0 8px 14px -9px ${badgeColor}80, 0 1px 2px rgba(15, 23, 42, 0.04)` }
+            : undefined
+        }
       >
         <img src={src} alt="" className="h-full w-full object-contain" loading="lazy" />
       </div>
