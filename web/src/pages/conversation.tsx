@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowUp, Lightbulb, Loader2, PanelLeftClose, RefreshCw, SkipForward, Sparkles, TrendingDown, TrendingUp } from "lucide-react";
+import { ArrowLeft, ArrowUp, Lightbulb, Loader2, Mic, PanelLeftClose, RefreshCw, SkipForward, Sparkles, TrendingDown, TrendingUp } from "lucide-react";
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { EvaluationCard } from "../components/evaluation-card";
@@ -158,7 +158,8 @@ export function ConversationPage() {
         );
       },
       onSpeechStart: () => {
-        // 用户一开口就打断当前朗读与请求，实现随时插话。
+        // 仅通话模式允许开口插话；文字页的语音输入只是转写进输入框，不打断回复。
+        if (!callModeRef.current) return;
         speechEnabledRef.current = false;
         player.stop();
         if (busyRef.current) abortRef.current?.abort();
@@ -438,8 +439,10 @@ export function ConversationPage() {
       let pending: Blob | null = blob;
       while (pending) {
         const text = (await transcribe(pending, stackHintRef.current)).trim();
-        if (text) await voiceSendRef.current(text);
-        else setError("没有听清，请再说一次");
+        if (text) {
+          if (callModeRef.current) await voiceSendRef.current(text);
+          else appendDictation(text);
+        } else setError("没有听清，请再说一次");
         pending = queuedUtteranceRef.current;
         queuedUtteranceRef.current = null;
       }
@@ -453,8 +456,17 @@ export function ConversationPage() {
     }
   }
 
+  function appendDictation(text: string) {
+    setInput((current) => {
+      const trimmed = current.replace(/\s+$/, "");
+      if (!trimmed) return text;
+      const needsSpace = /[A-Za-z0-9]$/.test(trimmed) && /^[A-Za-z0-9]/.test(text);
+      return `${trimmed}${needsSpace ? " " : ""}${text}`;
+    });
+  }
+
   async function handlePartial(blob: Blob) {
-    if (partialBusyRef.current) return;
+    if (!callModeRef.current || partialBusyRef.current) return;
     if (playStateRef.current !== "idle" || busyRef.current) return;
     const now = performance.now();
     if (now - lastPartialRef.current < 1500) return;
@@ -875,7 +887,13 @@ export function ConversationPage() {
             ? "正在生成提示…"
             : busy === "evaluate"
               ? "正在生成评估…"
-              : "Enter 发送 · Shift+Enter 换行";
+              : !callMode && micOn
+                ? recorderState === "transcribing"
+                  ? "正在识别语音…"
+                  : recorderState === "recording"
+                    ? "正在听你说…"
+                    : "正在听，说完会自动转成文字…"
+                : "Enter 发送 · Shift+Enter 换行";
 
   const composer = (
     <div className="rounded-[26px] border border-slate-200 bg-white px-4 py-3 shadow-[0_18px_40px_-28px_rgba(64,84,150,0.55)]">
@@ -896,20 +914,45 @@ export function ConversationPage() {
       />
       <div className="mt-1.5 flex items-center justify-between gap-2">
         <span className="truncate text-xs text-slate-400">{busyHint}</span>
-        <button
-          type="button"
-          aria-label="发送"
-          title="发送"
-          disabled={!input.trim() || busy !== null || !detail}
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-900 text-white transition hover:bg-slate-700 disabled:bg-slate-200 disabled:text-slate-400"
-          onClick={submitInput}
-        >
-          {busy === "question" || busy === "answer" || busy === "message" ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <ArrowUp className="h-4 w-4" />
-          )}
-        </button>
+        <div className="flex shrink-0 items-center gap-2">
+          {!callMode ? (
+            <button
+              type="button"
+              aria-label={micOn ? "停止语音输入" : "语音转文字"}
+              title={micOn ? "停止语音输入" : "语音转文字"}
+              disabled={!detail}
+              className={cn(
+                "flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition disabled:opacity-40",
+                recorderState === "recording"
+                  ? "bg-rose-500 text-white"
+                  : micOn
+                    ? "bg-sky-50 text-sky-600 ring-1 ring-sky-200 hover:bg-sky-100"
+                    : "text-slate-400 hover:bg-slate-100 hover:text-slate-700",
+              )}
+              onClick={toggleMic}
+            >
+              {recorderState === "transcribing" ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Mic className="h-4 w-4" />
+              )}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            aria-label="发送"
+            title="发送"
+            disabled={!input.trim() || busy !== null || !detail}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-900 text-white transition hover:bg-slate-700 disabled:bg-slate-200 disabled:text-slate-400"
+            onClick={submitInput}
+          >
+            {busy === "question" || busy === "answer" || busy === "message" ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <ArrowUp className="h-4 w-4" />
+            )}
+          </button>
+        </div>
       </div>
     </div>
   );
