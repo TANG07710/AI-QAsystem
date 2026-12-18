@@ -3,6 +3,7 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  Check,
   Combine,
   FileUp,
   Link2,
@@ -255,7 +256,10 @@ export function StackPage() {
   const [evaluating, setEvaluating] = useState<number | "stack" | null>(null);
   const [jobTypes, setJobTypes] = useState<JobType[]>([]);
   const [jobTypeChoices, setJobTypeChoices] = useState<JobTypeCard[]>([]);
-  const [joinTarget, setJoinTarget] = useState("");
+  const [joinOpen, setJoinOpen] = useState(false);
+  const [joinSelected, setJoinSelected] = useState<number[]>([]);
+  const [joining, setJoining] = useState(false);
+  const [joinError, setJoinError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -362,14 +366,33 @@ export function StackPage() {
     navigate(`/conversations/${conversation.id}`);
   }
 
+  function openJoin() {
+    setJoinSelected([]);
+    setJoinError(null);
+    setJoinOpen(true);
+  }
+
+  function toggleJoin(jobTypeId: number) {
+    setJoinSelected((list) =>
+      list.includes(jobTypeId) ? list.filter((item) => item !== jobTypeId) : [...list, jobTypeId],
+    );
+  }
+
   async function joinJobType() {
-    if (!joinTarget || !stack) return;
+    if (!stack || joinSelected.length === 0) return;
+    setJoining(true);
+    setJoinError(null);
     try {
-      await api.addStackToJobType(Number(joinTarget), stack.name);
-      setJoinTarget("");
+      for (const jobTypeId of joinSelected) {
+        await api.addStackToJobType(jobTypeId, stack.name);
+      }
+      setJoinOpen(false);
+      setJoinSelected([]);
       await load();
     } catch (exc) {
-      setError(exc instanceof Error ? exc.message : "添加失败");
+      setJoinError(exc instanceof Error ? exc.message : "添加失败");
+    } finally {
+      setJoining(false);
     }
   }
 
@@ -514,29 +537,10 @@ export function StackPage() {
           ))
         )}
         {jobTypeChoices.length > 0 ? (
-          <div className="ml-auto flex items-center gap-2">
-            <select
-              className="rounded-md border border-slate-200 px-2 py-1 text-xs"
-              value={joinTarget}
-              onChange={(event) => setJoinTarget(event.target.value)}
-            >
-              <option value="">添加到…</option>
-              {jobTypeChoices.map((jobType) => (
-                <option key={jobType.id} value={jobType.id}>
-                  {jobType.name}
-                </option>
-              ))}
-            </select>
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={!joinTarget}
-              onClick={() => void joinJobType()}
-            >
-              <Plus className="h-3.5 w-3.5" />
-              添加
-            </Button>
-          </div>
+          <Button size="sm" variant="secondary" className="ml-auto" onClick={openJoin}>
+            <Plus className="h-3.5 w-3.5" />
+            添加
+          </Button>
         ) : (
           <Link to="/" className="ml-auto text-xs text-slate-500 hover:underline">
             去学习方向新建工种
@@ -703,6 +707,98 @@ export function StackPage() {
             ))}
           </div>
         </details>
+      ) : null}
+
+      {joinOpen ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="join-job-type-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+          onClick={() => {
+            if (!joining) setJoinOpen(false);
+          }}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 id="join-job-type-title" className="text-base font-semibold">
+                  添加到工种
+                </h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  可一次多选，把「{stack?.name}」加入选中的工种
+                </p>
+              </div>
+              <button
+                type="button"
+                className="rounded-full p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600 disabled:opacity-50"
+                aria-label="关闭"
+                disabled={joining}
+                onClick={() => setJoinOpen(false)}
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-4 max-h-64 space-y-1 overflow-y-auto">
+              {jobTypeChoices.map((jobType) => {
+                const checked = joinSelected.includes(jobType.id);
+                return (
+                  <button
+                    key={jobType.id}
+                    type="button"
+                    disabled={joining}
+                    onClick={() => toggleJoin(jobType.id)}
+                    className={`flex w-full items-center gap-3 rounded-xl border px-3 py-2 text-left text-sm transition disabled:opacity-60 ${
+                      checked
+                        ? "border-sky-300 bg-sky-50"
+                        : "border-slate-200 hover:bg-slate-50"
+                    }`}
+                  >
+                    <span
+                      className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                        checked
+                          ? "border-sky-500 bg-sky-500 text-white"
+                          : "border-slate-300 bg-white"
+                      }`}
+                    >
+                      {checked ? <Check className="h-3 w-3" /> : null}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate font-medium text-slate-700">
+                      {jobType.name}
+                    </span>
+                    <span className="text-xs text-slate-400">{jobType.stack_count} 个技术栈</span>
+                  </button>
+                );
+              })}
+            </div>
+            {joinError ? <p className="mt-3 text-sm text-rose-600">{joinError}</p> : null}
+            <div className="mt-5 flex justify-end gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={joining}
+                onClick={() => setJoinOpen(false)}
+              >
+                取消
+              </Button>
+              <Button
+                size="sm"
+                disabled={joining || joinSelected.length === 0}
+                onClick={() => void joinJobType()}
+              >
+                {joining ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Plus className="h-4 w-4" />
+                )}
+                添加{joinSelected.length > 0 ? `（${joinSelected.length}）` : ""}
+              </Button>
+            </div>
+          </div>
+        </div>
       ) : null}
     </div>
   );
