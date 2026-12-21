@@ -40,10 +40,10 @@ start_one() {
   local name="$1" port="$2"
   shift 2
   if port_open "$port"; then
-    echo "· $name 已在运行（端口 $port），跳过"
+    echo "· ${name} 已在运行（端口 ${port}），跳过"
     return 0
   fi
-  echo "· 启动 $name（端口 $port），日志 logs/$name.log"
+  echo "· 启动 ${name}（端口 ${port}），日志 logs/${name}.log"
   nohup "$@" >"$LOG_DIR/$name.log" 2>&1 &
   echo "$!" >"$RUN_DIR/$name.pid"
   for _ in $(seq 1 120); do
@@ -52,7 +52,7 @@ start_one() {
     fi
     sleep 1
   done
-  echo "! $name 120 秒内没有监听端口 $port，请查看 logs/$name.log" >&2
+  echo "! ${name} 120 秒内没有监听端口 ${port}，请查看 logs/${name}.log" >&2
   exit 1
 }
 
@@ -80,7 +80,7 @@ lan_ip="$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/nu
 echo
 echo "本机访问   http://127.0.0.1:5173"
 if [ -n "$lan_ip" ]; then
-  echo "局域网访问 http://$lan_ip:5173"
+  echo "局域网访问 http://${lan_ip}:5173"
 else
   echo "局域网访问 未找到网卡 IP，可用「ipconfig getifaddr en0」查看"
 fi
