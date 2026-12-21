@@ -330,6 +330,8 @@ export const api = {
   addUrl: (stackId: number, url: string) =>
     request<Material>(`/api/tech-stacks/${stackId}/materials/url`, json({ url })),
   getMaterial: (id: number) => request<Material>(`/api/materials/${id}`),
+  deleteMaterial: (id: number) =>
+    request<void>(`/api/materials/${id}`, { method: "DELETE" }),
   setMaterialStatus: (id: number, status: string) =>
     request<Material>(`/api/materials/${id}`, {
       method: "PATCH",

@@ -20,6 +20,7 @@ import { Link, useLocation, useParams } from "react-router-dom";
 import { EvaluationCard } from "../components/evaluation-card";
 import { TechIcon } from "../components/tech-icon";
 import { Badge, Button, Card, EmptyState, Input, Progress } from "../components/ui";
+import { cn } from "../lib/cn";
 import {
   api,
   type Block,
@@ -259,6 +260,11 @@ export function StackPage() {
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [materialSelecting, setMaterialSelecting] = useState(false);
+  const [selectedMaterials, setSelectedMaterials] = useState<Set<number>>(new Set());
+  const [pendingDelete, setPendingDelete] = useState<number[] | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -356,6 +362,43 @@ export function StackPage() {
       await load();
     } catch (exc) {
       setError(exc instanceof Error ? exc.message : "操作失败");
+    }
+  }
+
+  function exitMaterialSelection() {
+    setSelectedMaterials(new Set());
+    setMaterialSelecting(false);
+  }
+
+  function toggleMaterialChecked(materialId: number) {
+    setSelectedMaterials((current) => {
+      const next = new Set(current);
+      if (next.has(materialId)) next.delete(materialId);
+      else next.add(materialId);
+      return next;
+    });
+  }
+
+  async function confirmDeleteMaterials() {
+    if (!pendingDelete) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      for (const materialId of pendingDelete) await api.deleteMaterial(materialId);
+      const removed = new Set(pendingDelete);
+      setMaterials((items) => items.filter((item) => !removed.has(item.id)));
+      setDrafts((current) => {
+        const next = { ...current };
+        for (const materialId of pendingDelete) delete next[materialId];
+        return next;
+      });
+      setPendingDelete(null);
+      exitMaterialSelection();
+    } catch (exc) {
+      setDeleteError(exc instanceof Error ? exc.message : "删除失败");
+      await load();
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -536,7 +579,33 @@ export function StackPage() {
       </Card>
 
       <section className="space-y-3">
-        <h2 className="text-base font-semibold">资料</h2>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-base font-semibold">资料</h2>
+          {materials.length === 0 ? null : materialSelecting ? (
+            <div className="flex items-center gap-2">
+              {selectedMaterials.size > 0 ? (
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={() => {
+                    setDeleteError(null);
+                    setPendingDelete([...selectedMaterials]);
+                  }}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  删除所选（{selectedMaterials.size}）
+                </Button>
+              ) : null}
+              <Button variant="secondary" size="sm" onClick={exitMaterialSelection}>
+                完成
+              </Button>
+            </div>
+          ) : (
+            <Button variant="secondary" size="sm" onClick={() => setMaterialSelecting(true)}>
+              选择
+            </Button>
+          )}
+        </div>
         <Card className="flex flex-wrap items-center gap-3">
           <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 transition hover:bg-slate-50">
             <FileUp className="h-4 w-4" />
@@ -572,21 +641,38 @@ export function StackPage() {
           materials.map((material) => {
             const status = MATERIAL_STATUS[material.status] ?? { label: material.status, tone: "neutral" };
             const draft = drafts[material.id];
+            const checked = selectedMaterials.has(material.id);
             return (
-              <Card key={material.id} className="space-y-3">
+              <Card
+                key={material.id}
+                className={cn("space-y-3", checked ? "ring-2 ring-slate-900/10" : undefined)}
+              >
                 <div className="flex items-center gap-3">
+                  {materialSelecting ? (
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      aria-label={`选择资料：${material.title}`}
+                      className="h-4 w-4 shrink-0 cursor-pointer accent-slate-900"
+                      onChange={() => toggleMaterialChecked(material.id)}
+                    />
+                  ) : null}
                   <span className="flex-1 truncate text-sm font-medium">{material.title}</span>
                   <Badge tone={status.tone}>{status.label}</Badge>
-                  {material.status === "failed" ? (
-                    <Button size="sm" variant="ghost" onClick={() => void load()}>
-                      <RefreshCw className="h-3.5 w-3.5" />
-                    </Button>
-                  ) : null}
-                  {material.status === "ready" || material.status === "invalid" ? (
-                    <Button size="sm" variant="ghost" onClick={() => void toggleMaterial(material)}>
-                      {material.status === "invalid" ? "恢复" : "标记失效"}
-                    </Button>
-                  ) : null}
+                  {materialSelecting ? null : (
+                    <>
+                      {material.status === "failed" ? (
+                        <Button size="sm" variant="ghost" onClick={() => void load()}>
+                          <RefreshCw className="h-3.5 w-3.5" />
+                        </Button>
+                      ) : null}
+                      {material.status === "ready" || material.status === "invalid" ? (
+                        <Button size="sm" variant="ghost" onClick={() => void toggleMaterial(material)}>
+                          {material.status === "invalid" ? "恢复" : "标记失效"}
+                        </Button>
+                      ) : null}
+                    </>
+                  )}
                 </div>
                 {material.error ? <p className="text-sm text-rose-600">{material.error}</p> : null}
                 {material.analysis ? <AnalysisPanel analysis={material.analysis} /> : null}
@@ -769,6 +855,46 @@ export function StackPage() {
                   <Plus className="h-4 w-4" />
                 )}
                 添加{joinSelected.length > 0 ? `（${joinSelected.length}）` : ""}
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {pendingDelete ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-material-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
+            <div className="flex items-start gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-rose-50 text-rose-600 ring-1 ring-rose-100">
+                <Trash2 className="h-4 w-4" />
+              </span>
+              <div className="min-w-0">
+                <h2 id="delete-material-title" className="text-base font-semibold">
+                  删除选中的 {pendingDelete.length} 份资料？
+                </h2>
+                <p className="mt-1 text-sm leading-relaxed text-slate-500">
+                  资料的章节、检索索引和原始文件会一并删除，且无法恢复。
+                </p>
+              </div>
+            </div>
+            {deleteError ? <p className="mt-3 text-sm text-rose-600">{deleteError}</p> : null}
+            <div className="mt-5 flex justify-end gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={deleting}
+                onClick={() => setPendingDelete(null)}
+              >
+                取消
+              </Button>
+              <Button variant="danger" size="sm" disabled={deleting} onClick={() => void confirmDeleteMaterials()}>
+                {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                删除
               </Button>
             </div>
           </div>
