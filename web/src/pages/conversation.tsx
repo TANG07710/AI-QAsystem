@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowUp, Loader2, Mic, PanelLeftClose, Sparkles, Square } from "lucide-react";
+import { ArrowLeft, ArrowUp, Loader2, Mic, PanelLeftClose, Sparkles, Square, Video } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { CallStage, type CaptionEntry } from "../components/call-stage";
@@ -30,6 +30,7 @@ const CALL_GREETING =
   "说说你今天学了什么吧，比如看了哪些内容、哪里还不太明白。猫猫老师会顺着你的话像面试一样追问，帮你把知识点讲清楚，合适的时候也会出个小测帮你检验。";
 const TEXT_GREETING =
   "先说说你今天学了什么吧，刚看过的内容或还不太明白的地方都可以。我会顺着你的话帮你理清，合适的时候也会出个小测帮你检验。";
+const CALL_RESUME = "好，我们接着刚才的继续聊。";
 
 function cleanCaptionText(text: string): string {
   return text
@@ -283,16 +284,16 @@ export function ConversationPage() {
     endRef.current?.scrollIntoView({ block: "end" });
   }, [detail?.messages.length, detail?.questions.length, streamText, busy, pendingUser]);
 
-  // 从工种页选「会话式」进入时直接拉起通话；只清 autoCall，保留返回来源。
+  // 从工种页选「会话式」或学习记录点「视频通话」进入时直接拉起通话；只清 autoCall，保留返回来源。
   useEffect(() => {
-    const state = location.state as { autoCall?: boolean; from?: string } | null;
+    const state = location.state as { autoCall?: boolean; from?: string; camera?: boolean } | null;
     if (!state?.autoCall || !detail || autoCallRef.current) return;
     autoCallRef.current = true;
     navigate(location.pathname, {
       replace: true,
       state: state.from ? { from: state.from } : null,
     });
-    startCall({ auto: true });
+    startCall({ auto: true, camera: state.camera });
   }, [detail, location.pathname, location.state, navigate]);
 
   async function run(label: string, action: () => Promise<unknown>) {
@@ -606,7 +607,7 @@ export function ConversationPage() {
   }
 
   /** 只切换界面，麦克风始终由用户点按钮开启；摄像头仅在显式点击「视频对话」时打开。 */
-  function startCall({ auto = false }: { auto?: boolean } = {}) {
+  function startCall({ auto = false, camera }: { auto?: boolean; camera?: boolean } = {}) {
     if (dictationState !== "idle") {
       dictationActiveRef.current = false;
       dictationListenerRef.current?.stop();
@@ -619,11 +620,9 @@ export function ConversationPage() {
     setCallSeconds(0);
     setSheetOpen(false);
     const hasMessages = detail?.messages.some((message) => message.kind === "text") ?? false;
-    if (!hasMessages) {
-      speechEnabledRef.current = true;
-      playerRef.current?.enqueue(CALL_GREETING, voiceRef.current);
-    }
-    if (!auto) void enableCamera();
+    speechEnabledRef.current = true;
+    playerRef.current?.enqueue(hasMessages ? CALL_RESUME : CALL_GREETING, voiceRef.current);
+    if (camera ?? !auto) void enableCamera();
   }
 
   function endCall() {
@@ -759,6 +758,18 @@ export function ConversationPage() {
           {busyHint ? <span className="truncate">{busyHint}</span> : null}
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          {!callMode ? (
+            <button
+              type="button"
+              aria-label="进入视频通话"
+              title="进入视频通话"
+              disabled={!detail || busy !== null}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 disabled:opacity-60"
+              onClick={() => startCall()}
+            >
+              <Video className="h-4 w-4" />
+            </button>
+          ) : null}
           {!callMode ? (
             <button
               type="button"

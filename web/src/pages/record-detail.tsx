@@ -1,6 +1,6 @@
-import { ArrowLeft, Layers, Loader2, Send, Sparkles } from "lucide-react";
+import { ArrowLeft, Layers, Loader2, Send, Sparkles, Video } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { Chip } from "../components/chip";
 import { TechIcon } from "../components/tech-icon";
 import { UserAvatar } from "../components/user-avatar";
@@ -57,6 +57,7 @@ function MessageBubble({
 export function RecordDetailPage() {
   const { conversationId } = useParams();
   const id = Number(conversationId);
+  const navigate = useNavigate();
   const [detail, setDetail] = useState<ConversationDetail | null>(null);
   const [stack, setStack] = useState<TechStack | null>(null);
   const [user, setUser] = useState<CurrentUser | null>(null);
@@ -205,7 +206,21 @@ export function RecordDetailPage() {
             }
           }}
         />
-        <div className="flex items-center justify-end">
+        <div className="flex items-center justify-between gap-2">
+          <Button
+            variant="secondary"
+            aria-label="进入视频通话"
+            title="进入视频通话"
+            disabled={!detail || busy}
+            onClick={() =>
+              navigate(`/conversations/${id}`, {
+                state: { autoCall: true, camera: true, from: "/records" },
+              })
+            }
+          >
+            <Video className="h-4 w-4" />
+            视频通话
+          </Button>
           <Button disabled={!input.trim() || busy} onClick={() => void send()}>
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
             发送
