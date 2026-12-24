@@ -134,9 +134,9 @@ def list_conversations(
             .order_by(Message.id)
             .all()
         )
-        # 按 id 升序遍历，后面的覆盖前面的，最终留下每个对话最近一条用户文本。
+        # 按 id 升序遍历，每个对话只取第一条用户文本，作为学习记录的标识。
         for conversation_id, content in rows:
-            previews[conversation_id] = _preview_text(content)
+            previews.setdefault(conversation_id, _preview_text(content))
     return [
         ConversationOut.model_validate(conversation).model_copy(
             update={"preview": previews.get(conversation.id, "")}
