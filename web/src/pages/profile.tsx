@@ -1,7 +1,4 @@
 import {
-  Award,
-  BadgeCheck,
-  BookOpenCheck,
   CalendarDays,
   Camera,
   CircleHelp,
@@ -9,18 +6,13 @@ import {
   Flame,
   ImagePlus,
   Loader2,
-  Medal,
-  MessagesSquare,
   Pencil,
-  Sprout,
   Trash2,
-  Trophy,
 } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { NavIconTile, UserSolid } from "../components/nav-icons";
-import { Button, Card, Input, Progress, Textarea } from "../components/ui";
-import { api, type Achievement, type Profile, type ProfileActivity } from "../lib/api";
+import { Button, Card, Input, Textarea } from "../components/ui";
+import { api, type Profile, type ProfileActivity } from "../lib/api";
 import { cn } from "../lib/cn";
 
 const LEVEL_CLASSES = [
@@ -86,69 +78,6 @@ function formatJoined(value: string) {
     month: "long",
     day: "numeric",
   });
-}
-
-const ACHIEVEMENT_ICONS: Record<string, LucideIcon> = {
-  first_answer: Sprout,
-  answers_10: MessagesSquare,
-  answers_50: Trophy,
-  first_chapter: BookOpenCheck,
-  complete_stack: Award,
-  first_evaluation: ClipboardCheck,
-  solid_mastery: Medal,
-  streak_3: Flame,
-};
-
-function AchievementTile({ achievement }: { achievement: Achievement }) {
-  const Icon = ACHIEVEMENT_ICONS[achievement.key] ?? Award;
-  const showProgress = achievement.target > 1 && !achievement.unlocked;
-  return (
-    <div
-      className={cn(
-        "flex flex-col items-center rounded-xl border px-3 py-4 text-center",
-        achievement.unlocked
-          ? "border-amber-100 bg-amber-50/40"
-          : "border-slate-100 bg-slate-50/60",
-      )}
-    >
-      <span
-        className={cn(
-          "flex h-12 w-12 items-center justify-center rounded-full border",
-          achievement.unlocked
-            ? "border-amber-200/80 bg-gradient-to-br from-amber-50 to-amber-100 text-amber-500 shadow-[0_10px_18px_-12px_rgba(217,119,6,0.7)]"
-            : "border-slate-200 bg-white text-slate-300",
-        )}
-      >
-        <Icon className="h-6 w-6" />
-      </span>
-      <p
-        className={cn(
-          "mt-2.5 text-sm font-semibold",
-          achievement.unlocked ? "text-slate-900" : "text-slate-500",
-        )}
-      >
-        {achievement.name}
-      </p>
-      <p className="mt-0.5 text-xs text-slate-500">{achievement.requirement}</p>
-      {achievement.unlocked ? (
-        <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-amber-100/70 px-2 py-0.5 text-[11px] font-medium text-amber-700">
-          <BadgeCheck className="h-3 w-3" />
-          已获得
-        </span>
-      ) : showProgress ? (
-        <div className="mt-2 w-full max-w-28 space-y-1">
-          <Progress value={achievement.progress / achievement.target} />
-          <p className="text-[11px] tabular-nums text-slate-400">
-            {achievement.progress} / {achievement.target}
-          </p>
-        </div>
-      ) : (
-        <span className="mt-2 inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-400">
-          未获得
-        </span>
-      )}
-    </div>
-  );
 }
 
 export function ProfilePage() {
@@ -537,23 +466,6 @@ export function ProfilePage() {
             </button>
           )}
           </div>
-        </div>
-      </Card>
-
-      <Card>
-        <div className="flex items-end justify-between gap-4">
-          <div className="flex items-center gap-2">
-            <h2 className="text-base font-semibold">成就奖牌</h2>
-            <span className="text-xs text-slate-400">
-              已获得 {profile.achievements.filter((item) => item.unlocked).length} /{" "}
-              {profile.achievements.length}
-            </span>
-          </div>
-        </div>
-        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {profile.achievements.map((achievement) => (
-            <AchievementTile key={achievement.key} achievement={achievement} />
-          ))}
         </div>
       </Card>
 

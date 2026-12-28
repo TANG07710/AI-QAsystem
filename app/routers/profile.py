@@ -19,10 +19,8 @@ from app.services.covers import (
     remove_cover_files,
     save_cover,
 )
-from app.services.achievements import build_achievements
 from app.services.usage import (
     activity_counts,
-    longest_streak,
     streak_from_dates,
     total_counts,
 )
@@ -51,9 +49,6 @@ def _profile_payload(session: Session, user: User) -> dict:
         "cover_version": cover_version(user.id) if user.cover else 0,
         "joined_at": user.created_at.isoformat(),
         "stats": stats,
-        "achievements": build_achievements(
-            session, user.id, stats["answers"], longest_streak(active_dates)
-        ),
         "activity": [
             {"date": day.isoformat(), "count": count}
             for day, count in sorted(counts.items())
