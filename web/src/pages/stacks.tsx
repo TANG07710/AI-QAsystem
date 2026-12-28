@@ -158,7 +158,7 @@ export function StacksPage() {
                     <div className="mt-4 space-y-1.5">
                       <Progress value={progress.progress} />
                       <p className="text-xs text-slate-500">
-                        已掌握 {progress.mastered} / {progress.total_chapters} 章
+                        已学习 {progress.mastered} / {progress.total_chapters} 章
                       </p>
                     </div>
                   ) : null}

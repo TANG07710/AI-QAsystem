@@ -79,7 +79,6 @@ export interface Chapter {
   order_index: number;
   block_start: number;
   block_end: number;
-  status: string;
 }
 
 export interface ChapterEdit {
@@ -350,12 +349,6 @@ export const api = {
     request<Material>(`/api/materials/${materialId}/index`, { method: "POST" }),
 
   getProgress: (stackId: number) => request<StackProgress>(`/api/tech-stacks/${stackId}/progress`),
-  markChapter: (chapterId: number, status: string) =>
-    request<ChapterProgress>(`/api/chapters/${chapterId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status }),
-    }),
 
   listConversations: (stackId?: number, q?: string) => {
     const params = new URLSearchParams();

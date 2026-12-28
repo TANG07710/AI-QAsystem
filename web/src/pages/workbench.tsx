@@ -199,7 +199,7 @@ export function WorkbenchPage() {
                     <Progress value={card.progress} />
                     <div className="flex items-center justify-between text-xs text-slate-500">
                       <span>
-                        已掌握 {card.mastered_chapters} / {card.total_chapters} 章
+                        已学习 {card.mastered_chapters} / {card.total_chapters} 章
                       </span>
                       <span className="font-medium text-slate-500">
                         {Math.round(card.progress * 100)}%
@@ -236,7 +236,7 @@ export function WorkbenchPage() {
               </Link>
               <span className="text-xs text-slate-500">{card.stack_count} 个技术栈</span>
               <Badge tone="neutral">
-                已掌握 {card.mastered_chapters} / {card.total_chapters}
+                已学习 {card.mastered_chapters} / {card.total_chapters}
               </Badge>
               <button
                 className="text-xs text-slate-400 hover:text-rose-600"

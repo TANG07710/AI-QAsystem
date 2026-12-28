@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.models import Chapter, Evaluation, Question
 from app.schemas import evaluation_label
 from app.services import llm
-from app.services.progress import confirmed_chapters, first_answers
+from app.services.progress import chapter_statuses, confirmed_chapters, first_answers
 from app.services.prompts import EVALUATION_TASK, build_messages
 from app.services.qa import log_usage
 
@@ -31,6 +31,7 @@ def collect_stats(session: Session, tech_stack_id: int, chapter_id: int | None =
         else {}
     )
 
+    statuses = chapter_statuses(session, chapters)
     per_chapter = []
     for chapter in chapters:
         chapter_answers = [
@@ -43,7 +44,7 @@ def collect_stats(session: Session, tech_stack_id: int, chapter_id: int | None =
             {
                 "id": chapter.id,
                 "title": chapter.title,
-                "status": chapter.status,
+                "status": statuses[chapter.id],
                 # 技术栈分按章节加权，体量大的章节占的比重大；一章都没有作答时计 0。
                 "weight": max(1, chapter.block_end - chapter.block_start),
                 "answered": chapter_answered,

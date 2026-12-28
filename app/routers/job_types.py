@@ -18,6 +18,7 @@ from app.schemas import (
 )
 from app.services.icons import icon_response, remove_icon_files, save_icon
 from app.services.naming import clean_stack_name
+from app.services.progress import STATUS_MASTERED, chapter_statuses
 from app.templates import JOB_TYPE_TEMPLATES, find_template
 
 router = APIRouter(prefix="/api", tags=["job-types"])
@@ -44,18 +45,10 @@ def _card(session: Session, job_type: JobType) -> JobTypeCard:
     total = mastered = 0
     has_material = False
     if stack_ids:
-        total = (
-            session.query(func.count(Chapter.id))
-            .filter(Chapter.tech_stack_id.in_(stack_ids))
-            .scalar()
-            or 0
-        )
-        mastered = (
-            session.query(func.count(Chapter.id))
-            .filter(Chapter.tech_stack_id.in_(stack_ids), Chapter.status == "已掌握")
-            .scalar()
-            or 0
-        )
+        chapters = session.query(Chapter).filter(Chapter.tech_stack_id.in_(stack_ids)).all()
+        total = len(chapters)
+        statuses = chapter_statuses(session, chapters)
+        mastered = sum(1 for status in statuses.values() if status == STATUS_MASTERED)
         has_material = (
             session.query(Material.id).filter(Material.tech_stack_id.in_(stack_ids)).first()
             is not None

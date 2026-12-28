@@ -89,8 +89,7 @@ class Chapter(Base):
     order_index: Mapped[int] = mapped_column(Integer)
     block_start: Mapped[int] = mapped_column(Integer)
     block_end: Mapped[int] = mapped_column(Integer)
-    status: Mapped[str] = mapped_column(String(16), default="未学")
-    marked_by_user: Mapped[bool] = mapped_column(default=False)
+    shown_chunk_ids: Mapped[list[str] | None] = mapped_column(JSON, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

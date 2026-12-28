@@ -1,13 +1,10 @@
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models import Answer, Chapter, Chunk, Material, Question
 
-STATUS_UNSTARTED = "未学"
+STATUS_UNSTARTED = "未学习"
 STATUS_LEARNING = "学习中"
-STATUS_MASTERED = "已掌握"
-STATUS_SKIPPED = "跳过"
-CLOSED_STATUSES = {STATUS_MASTERED, STATUS_SKIPPED}
+STATUS_MASTERED = "已学习"
 
 
 def confirmed_chapters(session: Session, tech_stack_id: int) -> list[Chapter]:
@@ -50,22 +47,56 @@ def first_answers(session: Session, chapter_ids: list[int]) -> list[Answer]:
     return answers
 
 
-def refresh_chapter_status(session: Session, chapter: Chapter) -> Chapter:
-    if chapter.marked_by_user:
-        return chapter
-    chunk_count = (
-        session.query(func.count(Chunk.id)).filter(Chunk.chapter_id == chapter.id).scalar() or 0
+def chapter_chunk_map(session: Session, chapter_ids: list[int]) -> dict[int, set[str]]:
+    if not chapter_ids:
+        return {}
+    rows = (
+        session.query(Chunk.chapter_id, Chunk.chroma_id)
+        .filter(Chunk.chapter_id.in_(chapter_ids))
+        .all()
     )
-    threshold = mastery_threshold(chunk_count)
-    answers = first_answers(session, [chapter.id])
-    correct = sum(1 for answer in answers if answer.verdict == "基本正确")
-    if not answers:
-        chapter.status = STATUS_UNSTARTED
-    elif correct >= threshold:
-        chapter.status = STATUS_MASTERED
-    else:
-        chapter.status = STATUS_LEARNING
-    return chapter
+    result: dict[int, set[str]] = {}
+    for chapter_id, chroma_id in rows:
+        result.setdefault(chapter_id, set()).add(chroma_id)
+    return result
+
+
+def derive_status(shown: set[str], chunk_ids: set[str]) -> str:
+    if not chunk_ids:
+        return STATUS_UNSTARTED
+    covered = shown & chunk_ids
+    if not covered:
+        return STATUS_UNSTARTED
+    if len(covered) >= len(chunk_ids):
+        return STATUS_MASTERED
+    return STATUS_LEARNING
+
+
+def chapter_statuses(session: Session, chapters: list[Chapter]) -> dict[int, str]:
+    chunk_map = chapter_chunk_map(session, [chapter.id for chapter in chapters])
+    return {
+        chapter.id: derive_status(
+            set(chapter.shown_chunk_ids or []), chunk_map.get(chapter.id, set())
+        )
+        for chapter in chapters
+    }
+
+
+def record_shown_chunks(session: Session, chunks) -> None:
+    """记录本轮交给 AI 的片段，章节按覆盖率自动从 未学习 → 学习中 → 已学习。"""
+    by_chapter: dict[int, set[str]] = {}
+    for chunk in chunks:
+        if chunk.chapter_id is None:
+            continue
+        by_chapter.setdefault(chunk.chapter_id, set()).add(chunk.chunk_id)
+    if not by_chapter:
+        return
+    chapters = session.query(Chapter).filter(Chapter.id.in_(by_chapter)).all()
+    for chapter in chapters:
+        current = set(chapter.shown_chunk_ids or [])
+        updated = current | by_chapter[chapter.id]
+        if updated != current:
+            chapter.shown_chunk_ids = sorted(updated)
 
 
 def open_chapter_ids(session: Session, chapter_ids: list[int] | None) -> list[int]:
@@ -73,25 +104,27 @@ def open_chapter_ids(session: Session, chapter_ids: list[int] | None) -> list[in
         return []
     # 标记失效的资料要同时退出出题与答疑，否则进行中的对话还会引用过期内容。
     chapters = (
-        session.query(Chapter)
+        session.query(Chapter.id)
         .join(Material, Chapter.material_id == Material.id)
         .filter(Chapter.id.in_(chapter_ids), Material.status == "ready")
         .all()
     )
-    return [chapter.id for chapter in chapters if chapter.status not in CLOSED_STATUSES]
+    return [chapter_id for (chapter_id,) in chapters]
 
 
 def stack_progress(session: Session, tech_stack_id: int) -> dict:
     chapters = confirmed_chapters(session, tech_stack_id)
-    counts = {STATUS_UNSTARTED: 0, STATUS_LEARNING: 0, STATUS_MASTERED: 0, STATUS_SKIPPED: 0}
+    statuses = chapter_statuses(session, chapters)
+    counts = {STATUS_UNSTARTED: 0, STATUS_LEARNING: 0, STATUS_MASTERED: 0}
     for chapter in chapters:
-        counts[chapter.status] = counts.get(chapter.status, 0) + 1
+        status = statuses[chapter.id]
+        counts[status] = counts.get(status, 0) + 1
     total = len(chapters)
     return {
         "total_chapters": total,
         "mastered": counts[STATUS_MASTERED],
         "learning": counts[STATUS_LEARNING],
         "unstarted": counts[STATUS_UNSTARTED],
-        "skipped": counts[STATUS_SKIPPED],
+        "skipped": 0,
         "progress": round(counts[STATUS_MASTERED] / total, 4) if total else 0.0,
     }

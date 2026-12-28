@@ -37,7 +37,7 @@ from app.services.prompts import (
     build_messages,
     document_block,
 )
-from app.services.progress import STATUS_SKIPPED, open_chapter_ids, refresh_chapter_status
+from app.services.progress import open_chapter_ids, record_shown_chunks
 from app.services.retriever import Retriever, ScoredChunk
 
 # 2026-12-11 两次实测：提示词禁止后仍会出「以下哪项描述是正确的？」这种没有选项的选择题，
@@ -111,7 +111,9 @@ def _retrieve(
         top_k=6,
         chapter_ids=chapter_ids,
     )
-    return fit_budget(hits, settings.prompt_chunk_budget)
+    selected = fit_budget(hits, settings.prompt_chunk_budget)
+    record_shown_chunks(session, selected)
+    return selected
 
 
 def generate_question_events(
@@ -137,6 +139,7 @@ def generate_question_events(
     chunks = fit_budget(rotated, settings.prompt_chunk_budget)
     if not chunks:
         raise ValueError("所选章节下没有可用的资料片段")
+    record_shown_chunks(session, chunks)
     hint = f"本次难度必须填「{difficulty}」，这是硬性要求，题目深浅也要按这个来。" if difficulty else ""
     asked_hint = ""
     if asked:
@@ -282,11 +285,6 @@ def grade_answer_events(
     answer.reference_answer = data["reference_answer"]
     answer.citations = [item for item in data.get("citations", []) if item in allowed]
     session.commit()
-    if question.chapter_id is not None:
-        chapter = session.get(Chapter, question.chapter_id)
-        if chapter is not None:
-            refresh_chapter_status(session, chapter)
-            session.commit()
     yield {
         "done": True,
         "answer": {
@@ -519,7 +517,6 @@ def chat_chapter_ids(session: Session, tech_stack_id: int) -> list[int]:
         .filter(
             Chapter.tech_stack_id == tech_stack_id,
             Material.status == "ready",
-            Chapter.status != STATUS_SKIPPED,
         )
         .all()
     )
@@ -543,7 +540,9 @@ def _chat_retrieve(
         top_k=8,
         chapter_ids=chapter_ids,
     )
-    return fit_budget(hits, settings.prompt_chunk_budget)
+    selected = fit_budget(hits, settings.prompt_chunk_budget)
+    record_shown_chunks(session, selected)
+    return selected
 
 
 def chat_quiz_hint(history: list[dict], content: str) -> str:

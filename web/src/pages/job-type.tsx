@@ -153,7 +153,7 @@ export function JobTypePage() {
                     <p className="truncate font-medium">{stack.name}</p>
                     <p className="text-xs text-slate-500">
                       {progress[stack.id]
-                        ? `${progress[stack.id].total_chapters} 章 · 已掌握 ${progress[stack.id].mastered}`
+                        ? `${progress[stack.id].total_chapters} 章 · 已学习 ${progress[stack.id].mastered}`
                         : "暂无章节"}
                     </p>
                   </div>
@@ -196,7 +196,7 @@ export function JobTypePage() {
                 </h2>
                 <p className="mt-1 text-sm text-slate-500">
                   {choiceStack.name}
-                  {choices ? ` · ${choices.total_chapters} 章 · 已掌握 ${choices.mastered}` : ""}
+                  {choices ? ` · ${choices.total_chapters} 章 · 已学习 ${choices.mastered}` : ""}
                 </p>
               </div>
               <button

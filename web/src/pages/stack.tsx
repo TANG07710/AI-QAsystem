@@ -25,7 +25,6 @@ import {
   type Block,
   type Chapter,
   type ChapterEdit,
-  type ChapterProgress,
   type Evaluation,
   type JobType,
   type JobTypeCard,
@@ -45,13 +44,10 @@ const MATERIAL_STATUS: Record<string, { label: string; tone: "neutral" | "info" 
 };
 
 const CHAPTER_TONES: Record<string, "neutral" | "info" | "success" | "warning"> = {
-  未学: "neutral",
+  未学习: "neutral",
   学习中: "info",
-  已掌握: "success",
-  跳过: "warning",
+  已学习: "success",
 };
-
-const CHAPTER_STATUSES = ["未学", "学习中", "已掌握", "跳过"];
 
 function ChapterEditor({
   materialId,
@@ -347,15 +343,6 @@ export function StackPage() {
     }
   }
 
-  async function mark(chapter: ChapterProgress, status: string) {
-    try {
-      await api.markChapter(chapter.id, status);
-      await load();
-    } catch (exc) {
-      setError(exc instanceof Error ? exc.message : "标记失败");
-    }
-  }
-
   async function toggleMaterial(material: Material) {
     try {
       await api.setMaterialStatus(material.id, material.status === "invalid" ? "ready" : "invalid");
@@ -509,7 +496,7 @@ export function StackPage() {
             <h1 className="text-xl font-semibold">{stack?.name ?? "技术栈"}</h1>
             {progress ? (
               <p className="text-sm text-slate-500">
-                已掌握 {progress.mastered} / {progress.total_chapters} 章
+                已学习 {progress.mastered} / {progress.total_chapters} 章
               </p>
             ) : null}
           </div>
@@ -687,17 +674,6 @@ export function StackPage() {
                   答对 {chapter.correct} / {chapter.threshold} 题
                 </span>
                 <Badge tone={CHAPTER_TONES[chapter.status] ?? "neutral"}>{chapter.status}</Badge>
-                <select
-                  className="rounded-md border border-slate-200 px-2 py-1 text-xs"
-                  value={chapter.status}
-                  onChange={(event) => void mark(chapter, event.target.value)}
-                >
-                  {CHAPTER_STATUSES.map((status) => (
-                    <option key={status} value={status}>
-                      {status}
-                    </option>
-                  ))}
-                </select>
               </div>
             ))}
           </Card>

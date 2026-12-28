@@ -112,7 +112,6 @@ class ChapterOut(BaseModel):
     order_index: int
     block_start: int
     block_end: int
-    status: str
 
 
 class ChapterEdit(BaseModel):
@@ -253,10 +252,6 @@ class UnlockOut(BaseModel):
     level: int
     level_name: str
     content: str
-
-
-class ChapterStatusUpdate(BaseModel):
-    status: Literal["未学", "学习中", "已掌握", "跳过"]
 
 
 class ChapterProgressOut(BaseModel):

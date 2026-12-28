@@ -8,13 +8,14 @@ from app.models import Chapter, Chunk, Evaluation, Question, TechStack, User
 from app.routers.conversations import _sse
 from app.schemas import (
     ChapterProgressOut,
-    ChapterStatusUpdate,
     EvaluationOut,
     StackProgressOut,
 )
 from app.services import evaluation as evaluation_service
 from app.services.progress import (
+    chapter_chunk_map,
     confirmed_chapters,
+    derive_status,
     first_answers,
     mastery_threshold,
     stack_progress,
@@ -30,22 +31,14 @@ def _owned_stack(session: Session, user: User, stack_id: int) -> TechStack:
     return stack
 
 
-def _owned_chapter(session: Session, user: User, chapter_id: int) -> Chapter:
-    chapter = session.get(Chapter, chapter_id)
-    if chapter is None:
-        raise HTTPException(status_code=404, detail="章节不存在")
-    _owned_stack(session, user, chapter.tech_stack_id)
-    return chapter
-
-
-def _chapter_progress(session: Session, chapter: Chapter) -> ChapterProgressOut:
+def _chapter_progress(session: Session, chapter: Chapter, status: str) -> ChapterProgressOut:
     chunk_count = session.query(Chunk).filter(Chunk.chapter_id == chapter.id).count()
     answers = first_answers(session, [chapter.id])
     return ChapterProgressOut(
         id=chapter.id,
         title=chapter.title,
         order_index=chapter.order_index,
-        status=chapter.status,
+        status=status,
         answered=len(answers),
         correct=sum(1 for answer in answers if answer.verdict == "基本正确"),
         threshold=mastery_threshold(chunk_count),
@@ -60,24 +53,20 @@ def get_progress(
 ) -> StackProgressOut:
     _owned_stack(session, user, stack_id)
     chapters = confirmed_chapters(session, stack_id)
+    chunk_map = chapter_chunk_map(session, [chapter.id for chapter in chapters])
     return StackProgressOut(
         **stack_progress(session, stack_id),
-        chapters=[_chapter_progress(session, chapter) for chapter in chapters],
+        chapters=[
+            _chapter_progress(
+                session,
+                chapter,
+                derive_status(
+                    set(chapter.shown_chunk_ids or []), chunk_map.get(chapter.id, set())
+                ),
+            )
+            for chapter in chapters
+        ],
     )
-
-
-@router.patch("/chapters/{chapter_id}", response_model=ChapterProgressOut)
-def mark_chapter(
-    chapter_id: int,
-    payload: ChapterStatusUpdate,
-    user: User = Depends(get_current_user),
-    session: Session = Depends(get_db),
-) -> ChapterProgressOut:
-    chapter = _owned_chapter(session, user, chapter_id)
-    chapter.status = payload.status
-    chapter.marked_by_user = payload.status != "未学"
-    session.commit()
-    return _chapter_progress(session, chapter)
 
 
 @router.post("/tech-stacks/{stack_id}/evaluations")
