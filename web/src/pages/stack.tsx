@@ -49,6 +49,10 @@ const CHAPTER_TONES: Record<string, "neutral" | "info" | "success" | "warning"> 
   已学习: "success",
 };
 
+function chapterTitle(title: string) {
+  return title.replace(/^\d{1,2}(?:[.、)）:：]\s+|\s+)/, "");
+}
+
 function ChapterEditor({
   materialId,
   chapters,
@@ -624,14 +628,14 @@ export function StackPage() {
         <h2 className="text-base font-semibold">章节与进度</h2>
         {progress && progress.chapters.length > 0 ? (
           <Card className="divide-y divide-slate-100 p-0">
-            {progress.chapters.map((chapter) => (
+            {progress.chapters.map((chapter, index) => (
               <div
                 key={chapter.id}
                 id={`chapter-${chapter.id}`}
                 className="flex items-center gap-3 px-5 py-3"
               >
-                <span className="w-6 text-sm text-slate-400">{chapter.order_index + 1}</span>
-                <span className="flex-1 text-sm font-medium">{chapter.title}</span>
+                <span className="w-6 text-sm text-slate-400">{index + 1}</span>
+                <span className="flex-1 text-sm font-medium">{chapterTitle(chapter.title)}</span>
                 <span className="text-xs text-slate-500">
                   答对 {chapter.correct} / {chapter.threshold} 题
                 </span>

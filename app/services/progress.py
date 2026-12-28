@@ -13,7 +13,7 @@ def confirmed_chapters(session: Session, tech_stack_id: int) -> list[Chapter]:
         session.query(Chapter)
         .join(Material, Chapter.material_id == Material.id)
         .filter(Chapter.tech_stack_id == tech_stack_id, Material.status == "ready")
-        .order_by(Chapter.order_index)
+        .order_by(Material.id, Chapter.order_index, Chapter.id)
         .all()
     )
 
