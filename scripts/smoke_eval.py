@@ -176,8 +176,6 @@ def main() -> None:
         print(f"  {dimension['name']}（{dimension['weight']}%）{dimension['score']} 分｜{dimension['note']}")
     advice = evaluation["advice"]
     print(f"  薄弱点：{advice.get('weak_points', '')}")
-    for step in advice.get("next_steps", []):
-        print(f"  下一步：章节 {step.get('chapter_id')}｜{step.get('reason', '')}")
     print(f"  复习建议：{advice.get('review', '')}")
     print(f"  依据题目：{[item['question_id'] for item in evaluation['evidence']]}")
 

@@ -1,6 +1,5 @@
-import { AlertTriangle, ArrowRight, Lightbulb } from "lucide-react";
+import { AlertTriangle, Lightbulb } from "lucide-react";
 import type { ReactNode } from "react";
-import { Link } from "react-router-dom";
 import type { Evaluation } from "../lib/api";
 import { Badge, Card, Progress } from "./ui";
 
@@ -12,13 +11,11 @@ function verdictTone(verdict: string): "success" | "warning" | "danger" {
 
 export function EvaluationCard({
   evaluation,
-  chapterTitles = {},
   meta,
   hideTitle = false,
   flat = false,
 }: {
   evaluation: Evaluation;
-  chapterTitles?: Record<number, string>;
   meta?: ReactNode;
   hideTitle?: boolean;
   flat?: boolean;
@@ -60,24 +57,6 @@ export function EvaluationCard({
             <span className="font-medium text-slate-800">薄弱点：</span>
             {evaluation.advice.weak_points}
           </p>
-        </div>
-      ) : null}
-
-      {evaluation.advice.next_steps?.length ? (
-        <div className="space-y-1.5">
-          <p className="text-xs font-medium text-slate-500">下一步</p>
-          {evaluation.advice.next_steps.map((step, index) => (
-            <Link
-              key={index}
-              to={`/stacks/${evaluation.tech_stack_id}#chapter-${step.chapter_id}`}
-              className="flex items-center gap-2 rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-800 transition hover:bg-sky-100"
-            >
-              <span className="min-w-0 flex-1">
-                {chapterTitles[step.chapter_id] ?? `章节 ${step.chapter_id}`}：{step.reason}
-              </span>
-              <ArrowRight className="h-4 w-4 shrink-0" />
-            </Link>
-          ))}
         </div>
       ) : null}
 

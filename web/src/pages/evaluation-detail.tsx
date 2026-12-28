@@ -222,12 +222,7 @@ export function EvaluationDetailPage() {
                 {evaluation.label}
               </span>
             </div>
-            <EvaluationCard
-              flat
-              hideTitle
-              evaluation={evaluation}
-              chapterTitles={chapterTitles}
-            />
+            <EvaluationCard flat hideTitle evaluation={evaluation} />
           </Card>
 
           {previous ? <EvaluationDiff latest={evaluation} previous={previous} /> : null}

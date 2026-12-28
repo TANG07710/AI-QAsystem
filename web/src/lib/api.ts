@@ -196,7 +196,6 @@ export interface Evaluation {
   evidence: Evidence[];
   advice: {
     weak_points?: string;
-    next_steps?: { chapter_id: number; reason: string }[];
     review?: string;
   };
   created_at: string;

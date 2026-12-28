@@ -239,8 +239,8 @@ function AnalysisPanel({ analysis }: { analysis: MaterialAnalysis }) {
 
 export function StackPage() {
   const { stackId } = useParams();
-  const location = useLocation();
   const id = Number(stackId);
+  const location = useLocation();
   const fileInput = useRef<HTMLInputElement>(null);
   const iconInput = useRef<HTMLInputElement>(null);
 
@@ -310,12 +310,6 @@ export function StackPage() {
     const timer = setInterval(() => void load(), 1500);
     return () => clearInterval(timer);
   }, [materials, load]);
-
-  // 评估建议里的「下一步」带着 #chapter-N 跳过来，章节列表是异步加载的，所以等它渲染完再滚。
-  useEffect(() => {
-    if (!progress || !location.hash) return;
-    document.getElementById(location.hash.slice(1))?.scrollIntoView({ block: "center" });
-  }, [progress, location.hash]);
 
   async function upload(file: File) {
     try {
@@ -459,9 +453,6 @@ export function StackPage() {
     }
   }
 
-  const chapterTitles = Object.fromEntries(
-    (progress?.chapters ?? []).map((chapter) => [chapter.id, chapter.title]),
-  );
   const transientMaterials = materials.filter(
     (material) => material.status !== "ready" && material.status !== "invalid",
   );
@@ -688,9 +679,7 @@ export function StackPage() {
         {transientMaterials.map((material) => renderMaterialCard(material))}
       </section>
 
-      {evaluation ? (
-        <EvaluationCard evaluation={evaluation} chapterTitles={chapterTitles} />
-      ) : null}
+      {evaluation ? <EvaluationCard evaluation={evaluation} /> : null}
 
       {materialDrawerOpen ? (
         <div
