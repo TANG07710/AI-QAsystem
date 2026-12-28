@@ -102,7 +102,7 @@ function ConversationRow({
       className={cn(
         "group relative flex items-center rounded-xl transition",
         active
-          ? "bg-slate-900 text-white shadow-[0_10px_20px_-14px_rgba(30,58,138,0.85)]"
+          ? "bg-sky-50/90 text-slate-900 ring-1 ring-sky-100 shadow-[0_8px_18px_-16px_rgba(56,127,185,0.55)]"
           : "text-slate-600 hover:bg-white hover:text-slate-900",
       )}
     >
@@ -130,7 +130,7 @@ function ConversationRow({
         className={cn(
           "absolute right-1.5 flex h-7 w-7 items-center justify-center rounded-lg transition disabled:opacity-50",
           active
-            ? "text-white/75 hover:bg-white/15 hover:text-white"
+            ? "text-sky-600/80 hover:bg-white hover:text-sky-700"
             : "text-slate-400 hover:bg-slate-100 hover:text-slate-700",
           conversation.pinned
             ? "opacity-100"
