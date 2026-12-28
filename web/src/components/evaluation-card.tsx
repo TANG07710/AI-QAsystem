@@ -29,7 +29,7 @@ export function EvaluationCard({
       {!hideTitle ? (
         <div className="flex items-baseline gap-3">
           <h2 className="text-base font-semibold">
-            {evaluation.scope === "chapter" ? "章节评估" : "学习评估"}
+            {evaluation.title || (evaluation.scope === "chapter" ? "章节评估" : "学习评估")}
           </h2>
           <span className="text-2xl font-semibold text-sky-700">{evaluation.label}</span>
         </div>

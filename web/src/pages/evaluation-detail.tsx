@@ -20,6 +20,7 @@ import { Button, Card, EmptyState } from "../components/ui";
 import { api, type Evaluation, type TechStack } from "../lib/api";
 import { cn } from "../lib/cn";
 import {
+  evaluationTitle,
   formatWhen,
   labelRank,
   previousEvaluation,
@@ -175,6 +176,9 @@ export function EvaluationDetailPage() {
     }
   }
 
+  const title = evaluation ? evaluationTitle(evaluation, chapterTitles, stack?.name ?? "") : "";
+  const scope = evaluation ? scopeText(evaluation, chapterTitles) : null;
+
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <header className="flex items-center gap-3">
@@ -201,16 +205,15 @@ export function EvaluationDetailPage() {
         <>
           <Card className="space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-2.5">
+              <div className="flex min-w-0 items-start gap-2.5">
                 {stack ? <TechIcon name={stack.name} icon={stack.icon} /> : null}
                 <div className="min-w-0">
-                  <p className="truncate text-[15px] font-semibold text-slate-900">
-                    {stack?.name ?? "学习评估"}
-                  </p>
+                  <h2 className="text-base font-semibold text-slate-900">{title}</h2>
                   <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                    {scopeText(evaluation, chapterTitles) ? (
-                      <Chip icon={BookOpen}>{scopeText(evaluation, chapterTitles)}</Chip>
-                    ) : null}
+                    <span className="text-xs font-medium text-slate-500">
+                      {stack?.name ?? "学习评估"}
+                    </span>
+                    {scope ? <Chip icon={BookOpen}>{scope}</Chip> : null}
                     <Chip icon={CalendarDays}>{formatWhen(evaluation.created_at)}</Chip>
                   </div>
                 </div>
@@ -263,11 +266,7 @@ export function EvaluationDetailPage() {
                   删除这份评估记录？
                 </h2>
                 <p className="mt-1 text-sm leading-relaxed text-slate-500">
-                  「{stack?.name ?? "当前技术栈"}
-                  {scopeText(evaluation, chapterTitles)
-                    ? ` · ${scopeText(evaluation, chapterTitles)}`
-                    : ""}
-                  」的评估结论与建议会一并删除，且无法恢复。
+                  「{title}」的评估结论与建议会一并删除，且无法恢复。
                 </p>
               </div>
             </div>

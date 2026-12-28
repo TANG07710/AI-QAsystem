@@ -281,6 +281,7 @@ class EvaluationOut(BaseModel):
 
     id: int
     tech_stack_id: int
+    title: str = ""
     scope: str
     chapter_id: int | None
     total: int

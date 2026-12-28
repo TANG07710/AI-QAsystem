@@ -187,6 +187,7 @@ export interface Evidence {
 export interface Evaluation {
   id: number;
   tech_stack_id: number;
+  title: string;
   scope: string;
   chapter_id: number | null;
   total: number;

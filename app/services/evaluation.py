@@ -11,9 +11,19 @@ from app.services.prompts import EVALUATION_TASK, build_messages
 from app.services.qa import log_usage, sync_conversation_quizzes
 
 MAX_WEAK_QUESTIONS = 5
+TITLE_MAX_CHARS = 30
 UNLOCK_DEPTH = {0: 1.0, 1: 0.75, 2: 0.5, 3: 0.25}
 CHAT_DEPTH = {"基本正确": 1.0, "部分正确": 0.5, "有误": 0.25}
 VERDICT_ORDER = {"有误": 0, "部分正确": 1}
+
+
+def _clean_title(raw: str | None, stats: dict) -> str:
+    title = " ".join(str(raw or "").split()).strip("\"'“”‘’「」《》")
+    if title:
+        return title[:TITLE_MAX_CHARS]
+    if stats["scope"] == "chapter" and stats["chapters"]:
+        return f"{stats['chapters'][0]['title']}评估"[:TITLE_MAX_CHARS]
+    return "学习评估"
 
 
 def collect_stats(session: Session, tech_stack_id: int, chapter_id: int | None = None) -> dict:
@@ -210,7 +220,7 @@ def evaluate_events(
     stats = collect_stats(session, tech_stack_id, chapter_id)
     messages = build_messages(_evidence_document(stats), EVALUATION_TASK)
     data, usage = None, None
-    for event in llm.stream_json(messages, max_tokens=600, required=("expression", "advice")):
+    for event in llm.stream_json(messages, max_tokens=600, required=("title", "expression", "advice")):
         if "data" in event:
             data, usage = event["data"], event["usage"]
         else:
@@ -221,6 +231,7 @@ def evaluate_events(
     evaluation = Evaluation(
         user_id=user_id,
         tech_stack_id=tech_stack_id,
+        title=_clean_title(data.get("title"), stats),
         scope=stats["scope"],
         chapter_id=chapter_id,
         total=total,
@@ -237,6 +248,7 @@ def evaluate_events(
         "evaluation": {
             "id": evaluation.id,
             "tech_stack_id": evaluation.tech_stack_id,
+            "title": evaluation.title,
             "scope": evaluation.scope,
             "chapter_id": evaluation.chapter_id,
             "total": evaluation.total,

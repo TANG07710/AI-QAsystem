@@ -1,6 +1,5 @@
 import {
   BookOpen,
-  CalendarDays,
   ChevronRight,
   Loader2,
   Minus,
@@ -8,6 +7,7 @@ import {
   TrendingDown,
   TrendingUp,
 } from "lucide-react";
+
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -18,6 +18,7 @@ import { Badge, Button, EmptyState } from "../components/ui";
 import { api, type Evaluation, type TechStack } from "../lib/api";
 import { cn } from "../lib/cn";
 import {
+  evaluationTitle,
   formatWhen,
   labelRank,
   previousEvaluation,
@@ -288,28 +289,34 @@ export function EvaluationsPage() {
                 const TrendIcon = trendMeta?.icon;
                 const checked = selected.has(item.id);
                 const scope = scopeText(item, chapterTitles);
+                const title = evaluationTitle(item, chapterTitles, activeGroup.stack.name);
                 const rowBody = (
-                  <>
-                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-                      {scope ? <Chip icon={BookOpen}>{scope}</Chip> : null}
-                      <Chip icon={CalendarDays}>{formatWhen(item.created_at)}</Chip>
-                    </div>
-                    {index === 0 ? <Badge tone="info">最新</Badge> : null}
-                    {trendMeta && TrendIcon ? (
-                      <span
-                        className={cn(
-                          "inline-flex shrink-0 items-center gap-1 text-xs font-medium",
-                          trendMeta.className,
-                        )}
-                      >
-                        <TrendIcon className="h-3.5 w-3.5" />
-                        {trendMeta.label}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-baseline gap-2">
+                      <p className="truncate text-sm font-semibold text-slate-900">{title}</p>
+                      <span className="ml-auto shrink-0 text-[11px] tabular-nums text-slate-400">
+                        {formatWhen(item.created_at)}
                       </span>
-                    ) : null}
-                    <span className="shrink-0 rounded-full bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-700 ring-1 ring-sky-100">
-                      {item.label}
-                    </span>
-                  </>
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                      {scope ? <Chip icon={BookOpen}>{scope}</Chip> : null}
+                      {index === 0 ? <Badge tone="info">最新</Badge> : null}
+                      {trendMeta && TrendIcon ? (
+                        <span
+                          className={cn(
+                            "inline-flex shrink-0 items-center gap-1 text-xs font-medium",
+                            trendMeta.className,
+                          )}
+                        >
+                          <TrendIcon className="h-3.5 w-3.5" />
+                          {trendMeta.label}
+                        </span>
+                      ) : null}
+                      <span className="ml-auto shrink-0 rounded-full bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-700 ring-1 ring-sky-100">
+                        {item.label}
+                      </span>
+                    </div>
+                  </div>
                 );
                 return (
                   <div
@@ -325,7 +332,7 @@ export function EvaluationsPage() {
                         <input
                           type="checkbox"
                           checked={checked}
-                          aria-label={`选择评估：${scope ?? formatWhen(item.created_at)}`}
+                          aria-label={`选择评估：${title}`}
                           className="h-4 w-4 shrink-0 cursor-pointer accent-slate-900"
                           onChange={() => toggleItem(item.id)}
                         />

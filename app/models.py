@@ -192,6 +192,7 @@ class Evaluation(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     tech_stack_id: Mapped[int] = mapped_column(ForeignKey("tech_stacks.id"))
+    title: Mapped[str] = mapped_column(String(256), default="")
     scope: Mapped[str] = mapped_column(String(16))
     chapter_id: Mapped[int | None] = mapped_column(ForeignKey("chapters.id"))
     total: Mapped[int] = mapped_column(Integer)

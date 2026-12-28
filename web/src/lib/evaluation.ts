@@ -31,6 +31,18 @@ export function scopeText(item: Evaluation, chapterTitles: Record<number, string
   return chapterTitles[item.chapter_id ?? -1] ?? `章节 #${item.chapter_id}`;
 }
 
+export function evaluationTitle(
+  item: Evaluation,
+  chapterTitles: Record<number, string>,
+  stackName = "",
+) {
+  if (item.title?.trim()) return item.title.trim();
+  if (item.scope === "chapter") {
+    return `${scopeText(item, chapterTitles) ?? "章节"}评估`;
+  }
+  return stackName ? `${stackName} 学习评估` : "学习评估";
+}
+
 export function previousEvaluation(
   item: Evaluation,
   sorted: Evaluation[],
