@@ -35,10 +35,10 @@ export function TechIcon({
 }: {
   name: string;
   icon?: string | null;
-  size?: "sm" | "md";
+  size?: "xs" | "sm" | "md";
 }) {
   const src = iconSrc(name, icon);
-  const box = size === "md" ? "h-10 w-10" : "h-8 w-8";
+  const box = size === "md" ? "h-10 w-10" : size === "sm" ? "h-8 w-8" : "h-5 w-5";
   if (src) {
     // 工种图标自带软糖质感底板，按工种色投柔和阴影。
     const badge = src.startsWith("/icons/jobs/");
@@ -48,8 +48,16 @@ export function TechIcon({
         className={cn(
           "flex shrink-0 items-center justify-center",
           badge
-            ? cn("overflow-hidden", size === "md" ? "rounded-[13px]" : "rounded-[9px]", box)
-            : cn("rounded-lg border border-slate-200 bg-white p-1.5", box),
+            ? cn(
+                "overflow-hidden",
+                size === "md" ? "rounded-[13px]" : size === "sm" ? "rounded-[9px]" : "rounded-[5px]",
+                box,
+              )
+            : cn(
+                "border border-slate-200 bg-white",
+                size === "xs" ? "rounded-[5px] p-0.5" : "rounded-lg p-1.5",
+                box,
+              ),
         )}
         style={
           badgeColor
@@ -64,10 +72,11 @@ export function TechIcon({
   return (
     <div
       className={cn(
-        "flex shrink-0 items-center justify-center rounded-lg font-semibold",
+        "flex shrink-0 items-center justify-center font-semibold",
+        size === "xs" ? "rounded-[5px]" : "rounded-lg",
         toneFor(name),
         box,
-        size === "md" ? "text-base" : "text-sm",
+        size === "md" ? "text-base" : size === "sm" ? "text-sm" : "text-[10px]",
       )}
     >
       {name.trim().slice(0, 1).toUpperCase() || "?"}

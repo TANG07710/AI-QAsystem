@@ -16,6 +16,7 @@ export function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/records/:conversationId" element={<RecordDetailPage />} />
       <Route element={<Layout />}>
         <Route path="/" element={<WorkbenchPage />} />
         <Route path="/job-types/:jobTypeId" element={<JobTypePage />} />
@@ -23,7 +24,6 @@ export function App() {
         <Route path="/stacks/:stackId" element={<StackPage />} />
         <Route path="/conversations/:conversationId" element={<ConversationPage />} />
         <Route path="/records" element={<RecordsPage />} />
-        <Route path="/records/:conversationId" element={<RecordDetailPage />} />
         <Route path="/evaluations" element={<EvaluationsPage />} />
         <Route path="/evaluations/:evaluationId" element={<EvaluationDetailPage />} />
         <Route path="/profile" element={<ProfilePage />} />

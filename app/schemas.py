@@ -152,6 +152,7 @@ class ConversationOut(BaseModel):
     id: int
     tech_stack_id: int
     title: str
+    pinned: bool = False
     status: str
     scope_chapter_ids: list[int] | None
     preview: str = ""
@@ -160,6 +161,10 @@ class ConversationOut(BaseModel):
     @field_serializer("created_at")
     def _serialize_created_at(self, value: datetime) -> str:
         return utc_iso(value)
+
+
+class ConversationPinRequest(BaseModel):
+    pinned: bool
 
 
 class RecordDeleteRequest(BaseModel):

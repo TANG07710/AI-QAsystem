@@ -113,6 +113,7 @@ class Conversation(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     tech_stack_id: Mapped[int] = mapped_column(ForeignKey("tech_stacks.id"))
     title: Mapped[str] = mapped_column(String(256), default="")
+    pinned: Mapped[bool] = mapped_column(default=False)
     status: Mapped[str] = mapped_column(String(32), default="scoping")
     scope_text: Mapped[str] = mapped_column(Text, default="")
     scope_chapter_ids: Mapped[list[int] | None] = mapped_column(JSON, default=None)

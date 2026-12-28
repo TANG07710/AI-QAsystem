@@ -24,6 +24,7 @@ from app.schemas import (
     ConversationCreate,
     ConversationDetail,
     ConversationOut,
+    ConversationPinRequest,
     MessageCreate,
     MessageOut,
     QuestionCreate,
@@ -250,6 +251,19 @@ def _purge_conversation(session: Session, conversation: Conversation) -> None:
         ConversationSummary.conversation_id == conversation.id
     ).delete(synchronize_session=False)
     session.delete(conversation)
+
+
+@router.post("/conversations/{conversation_id}/pin", response_model=ConversationOut)
+def set_conversation_pinned(
+    conversation_id: int,
+    payload: ConversationPinRequest,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+) -> Conversation:
+    conversation = _owned_conversation(session, user, conversation_id)
+    conversation.pinned = payload.pinned
+    session.commit()
+    return conversation
 
 
 @router.delete("/conversations/{conversation_id}", status_code=204)
