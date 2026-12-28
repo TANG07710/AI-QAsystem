@@ -33,6 +33,7 @@ from app.schemas import (
     RecordDeleteRequest,
 )
 from app.services import llm, qa
+from app.services.conversation_title import schedule_conversation_title_refresh
 from app.services.embedder import get_embedder
 from app.services.retriever import Retriever
 from app.services.usage import ensure_message_quota, ensure_question_quota
@@ -358,6 +359,7 @@ def post_message(
             )
             qa.log_usage(stream_session, user_id, "qa", usage)
             stream_session.commit()
+        schedule_conversation_title_refresh(conversation_id)
         yield {"done": True}
 
     return _sse(source)
@@ -407,6 +409,7 @@ def chat_message(
             if target is not None:
                 qa.sync_conversation_quizzes(stream_session, target, chunks)
             stream_session.commit()
+        schedule_conversation_title_refresh(conversation_id)
         yield {"done": True}
 
     return _sse(source)

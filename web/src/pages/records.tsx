@@ -429,12 +429,58 @@ export function RecordsPage() {
                       const stack = stackOf(conversation.tech_stack_id);
                       const practicing = conversation.status === "practicing";
                       const checked = selectedConversations.has(conversation.id);
+                      const rowBody = (
+                        <>
+                          <TechIcon
+                            name={stack?.name ?? `#${conversation.tech_stack_id}`}
+                            icon={stack?.icon}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-baseline gap-2">
+                              <p className="truncate text-sm font-semibold text-slate-900">
+                                {conversation.title || "未命名对话"}
+                              </p>
+                              <span className="ml-auto shrink-0 text-[11px] tabular-nums text-slate-400">
+                                {formatListTime(conversation.created_at)}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 flex items-center gap-2">
+                              <p className="min-w-0 flex-1 truncate text-xs text-slate-500">
+                                {conversation.preview || "还没有对话内容"}
+                              </p>
+                              <Badge
+                                tone={practicing ? "info" : "warning"}
+                                className="shrink-0 px-2 py-0 text-[10px]"
+                              >
+                                {practicing ? "练习中" : "待确认"}
+                              </Badge>
+                            </div>
+                          </div>
+                        </>
+                      );
                       return (
                         <div
                           key={conversation.id}
+                          role={selecting ? "button" : undefined}
+                          tabIndex={selecting ? 0 : undefined}
+                          onClick={
+                            selecting ? () => toggleConversation(conversation.id) : undefined
+                          }
+                          onKeyDown={
+                            selecting
+                              ? (event) => {
+                                  if (event.target !== event.currentTarget) return;
+                                  if (event.key === "Enter" || event.key === " ") {
+                                    event.preventDefault();
+                                    toggleConversation(conversation.id);
+                                  }
+                                }
+                              : undefined
+                          }
                           className={cn(
                             "group flex items-center gap-2.5 px-3.5 py-3 transition",
                             index > 0 && "border-t border-slate-100",
+                            selecting && "cursor-pointer",
                             checked ? "bg-slate-50" : "hover:bg-slate-50/80",
                           )}
                         >
@@ -444,73 +490,59 @@ export function RecordsPage() {
                               checked={checked}
                               aria-label={`选择对话：${conversation.title || "未命名对话"}`}
                               className="h-4 w-4 shrink-0 cursor-pointer accent-slate-900"
+                              onClick={(event) => event.stopPropagation()}
                               onChange={() => toggleConversation(conversation.id)}
                             />
                           ) : null}
-                          <Link
-                            to={`/records/${conversation.id}`}
-                            className="flex min-w-0 flex-1 items-center gap-3"
-                          >
-                            <TechIcon
-                              name={stack?.name ?? `#${conversation.tech_stack_id}`}
-                              icon={stack?.icon}
-                            />
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-baseline gap-2">
-                                <p className="truncate text-sm font-semibold text-slate-900">
-                                  {conversation.title || "未命名对话"}
-                                </p>
-                                <span className="ml-auto shrink-0 text-[11px] tabular-nums text-slate-400">
-                                  {formatListTime(conversation.created_at)}
-                                </span>
-                              </div>
-                              <div className="mt-0.5 flex items-center gap-2">
-                                <p className="min-w-0 flex-1 truncate text-xs text-slate-500">
-                                  {conversation.preview || "还没有对话内容"}
-                                </p>
-                                <Badge
-                                  tone={practicing ? "info" : "warning"}
-                                  className="shrink-0 px-2 py-0 text-[10px]"
+                          {selecting ? (
+                            <div className="flex min-w-0 flex-1 items-center gap-3">{rowBody}</div>
+                          ) : (
+                            <>
+                              <Link
+                                to={`/records/${conversation.id}`}
+                                className="flex min-w-0 flex-1 items-center gap-3"
+                              >
+                                {rowBody}
+                              </Link>
+                              <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100 max-sm:opacity-100">
+                                <button
+                                  type="button"
+                                  aria-label="进入视频通话"
+                                  title="视频通话"
+                                  className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 transition hover:bg-sky-50 hover:text-sky-600"
+                                  onClick={() =>
+                                    navigate(`/conversations/${conversation.id}`, {
+                                      state: { autoCall: true, camera: true, from: "/records" },
+                                    })
+                                  }
                                 >
-                                  {practicing ? "练习中" : "待确认"}
-                                </Badge>
+                                  <Video className="h-4 w-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label="删除对话记录"
+                                  title="删除对话记录"
+                                  className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                                  onClick={() => {
+                                    setDeleteError(null);
+                                    setPendingDelete({
+                                      kind: "conversation",
+                                      target: conversation,
+                                    });
+                                  }}
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </button>
                               </div>
-                            </div>
-                          </Link>
-                          <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100 max-sm:opacity-100">
-                            <button
-                              type="button"
-                              aria-label="进入视频通话"
-                              title="视频通话"
-                              className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 transition hover:bg-sky-50 hover:text-sky-600"
-                              onClick={() =>
-                                navigate(`/conversations/${conversation.id}`, {
-                                  state: { autoCall: true, camera: true, from: "/records" },
-                                })
-                              }
-                            >
-                              <Video className="h-4 w-4" />
-                            </button>
-                            <button
-                              type="button"
-                              aria-label="删除对话记录"
-                              title="删除对话记录"
-                              className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
-                              onClick={() => {
-                                setDeleteError(null);
-                                setPendingDelete({ kind: "conversation", target: conversation });
-                              }}
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          </div>
-                          <Link
-                            to={`/records/${conversation.id}`}
-                            aria-label="查看记录"
-                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-slate-300 transition group-hover:bg-slate-900 group-hover:text-white"
-                          >
-                            <ChevronRight className="h-4 w-4" />
-                          </Link>
+                              <Link
+                                to={`/records/${conversation.id}`}
+                                aria-label="查看记录"
+                                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-slate-300 transition group-hover:bg-slate-900 group-hover:text-white"
+                              >
+                                <ChevronRight className="h-4 w-4" />
+                              </Link>
+                            </>
+                          )}
                         </div>
                       );
                     })}
