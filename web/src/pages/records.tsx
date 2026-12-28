@@ -1,10 +1,6 @@
 import {
-  AlertTriangle,
-  BookOpen,
   CalendarDays,
   ChevronRight,
-  ClipboardCheck,
-  Lightbulb,
   Loader2,
   MessagesSquare,
   Search,
@@ -15,11 +11,10 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Chip } from "../components/chip";
 import { HistorySolid, NavIconTile } from "../components/nav-icons";
 import { TechIcon } from "../components/tech-icon";
-import { Badge, Button, Card, EmptyState } from "../components/ui";
-import { api, type Conversation, type Evaluation, type TechStack } from "../lib/api";
+import { Badge, Button, EmptyState } from "../components/ui";
+import { api, type Conversation, type TechStack } from "../lib/api";
 import { cn } from "../lib/cn";
 
 function SectionTitle({
@@ -42,17 +37,6 @@ function SectionTitle({
       ) : null}
     </div>
   );
-}
-
-function formatWhen(value: string) {
-  return new Date(value).toLocaleString("zh-CN", {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
 }
 
 function localDayKey(date: Date) {
@@ -92,26 +76,17 @@ function dayLabel(key: string) {
   return `${year}年${month}月${day}日`;
 }
 
-const LABEL_TONES: { min: number; text: string; ring: string }[] = [
-  { min: 75, text: "text-emerald-600", ring: "bg-emerald-50 ring-emerald-100" },
-  { min: 40, text: "text-amber-600", ring: "bg-amber-50 ring-amber-100" },
-  { min: 0, text: "text-rose-500", ring: "bg-rose-50 ring-rose-100" },
-];
-
 const VISIBLE_STEP = 10;
 
 type PendingDelete =
   | { kind: "conversation"; target: Conversation }
-  | { kind: "evaluation"; target: Evaluation }
-  | { kind: "selected"; conversationIds: number[]; evaluationIds: number[] }
-  | { kind: "all"; conversationIds: number[]; evaluationIds: number[] };
+  | { kind: "selected"; ids: number[] }
+  | { kind: "all"; ids: number[] };
 
 export function RecordsPage() {
   const navigate = useNavigate();
   const [stacks, setStacks] = useState<TechStack[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [evaluations, setEvaluations] = useState<Evaluation[]>([]);
-  const [chapterTitles, setChapterTitles] = useState<Record<number, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
@@ -121,7 +96,6 @@ export function RecordsPage() {
   const dateInputRef = useRef<HTMLInputElement>(null);
   const [selecting, setSelecting] = useState(false);
   const [selectedConversations, setSelectedConversations] = useState<Set<number>>(new Set());
-  const [selectedEvaluations, setSelectedEvaluations] = useState<Set<number>>(new Set());
   const [search, setSearch] = useState("");
   const [searchResults, setSearchResults] = useState<Conversation[] | null>(null);
   const [searching, setSearching] = useState(false);
@@ -134,28 +108,8 @@ export function RecordsPage() {
           api.listStacks(),
           api.listConversations(),
         ]);
-        // 章节级评估只存了 chapter_id，用进度接口补章节名。
-        const perStack = await Promise.all(
-          stackList.map(async (stack) => {
-            const items = await api.listEvaluations(stack.id);
-            const chapters = items.some((item) => item.scope === "chapter")
-              ? (await api.getProgress(stack.id)).chapters
-              : [];
-            return { items, chapters };
-          }),
-        );
         setStacks(stackList);
         setConversations(conversationList);
-        setChapterTitles(
-          Object.fromEntries(
-            perStack.flatMap(({ chapters }) => chapters.map((chapter) => [chapter.id, chapter.title])),
-          ),
-        );
-        setEvaluations(
-          perStack
-            .flatMap(({ items }) => items)
-            .sort((left, right) => right.created_at.localeCompare(left.created_at)),
-        );
         setError(null);
       } catch (exc) {
         setError(exc instanceof Error ? exc.message : "加载失败");
@@ -199,11 +153,6 @@ export function RecordsPage() {
   }, [dateFilter, search]);
 
   const stackOf = (id: number) => stacks.find((stack) => stack.id === id);
-  const stackName = (id: number) => stackOf(id)?.name ?? `#${id}`;
-  const scopeTextOf = (evaluation: Evaluation) =>
-    evaluation.scope === "chapter"
-      ? chapterTitles[evaluation.chapter_id ?? -1] ?? `章节 #${evaluation.chapter_id}`
-      : "技术栈级";
 
   const keyword = search.trim();
   // 搜索时直接看全部日期里命中的对话，不再叠加日期筛选。
@@ -213,9 +162,6 @@ export function RecordsPage() {
     : dateFilter
       ? searchedConversations.filter((conversation) => dayKey(conversation.created_at) === dateFilter)
       : searchedConversations;
-  const filteredEvaluations = dateFilter
-    ? evaluations.filter((evaluation) => dayKey(evaluation.created_at) === dateFilter)
-    : evaluations;
 
   // 按天分组，默认最多渲染 10 条，超出后点「显示更多」再展开下一批。
   const pagedConversations = filteredConversations.slice(0, visibleLimit);
@@ -236,21 +182,13 @@ export function RecordsPage() {
   const selectedConversationIds = pagedConversations
     .filter((conversation) => selectedConversations.has(conversation.id))
     .map((conversation) => conversation.id);
-  const selectedEvaluationIds = filteredEvaluations
-    .filter((evaluation) => selectedEvaluations.has(evaluation.id))
-    .map((evaluation) => evaluation.id);
-  const selectedCount = selectedConversationIds.length + selectedEvaluationIds.length;
-  const visibleCount = pagedConversations.length + filteredEvaluations.length;
+  const selectedCount = selectedConversationIds.length;
+  const visibleCount = pagedConversations.length;
   const allSelected = visibleCount > 0 && selectedCount === visibleCount;
-  const totalCount = conversations.length + evaluations.length;
-
-  function clearSelection() {
-    setSelectedConversations(new Set());
-    setSelectedEvaluations(new Set());
-  }
+  const totalCount = conversations.length;
 
   function exitSelection() {
-    clearSelection();
+    setSelectedConversations(new Set());
     setSelecting(false);
   }
 
@@ -263,22 +201,12 @@ export function RecordsPage() {
     });
   }
 
-  function toggleEvaluation(id: number) {
-    setSelectedEvaluations((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
-
   function toggleSelectAll() {
     if (allSelected) {
-      clearSelection();
+      setSelectedConversations(new Set());
       return;
     }
     setSelectedConversations(new Set(pagedConversations.map((conversation) => conversation.id)));
-    setSelectedEvaluations(new Set(filteredEvaluations.map((evaluation) => evaluation.id)));
   }
 
   async function confirmDelete() {
@@ -296,25 +224,11 @@ export function RecordsPage() {
           next.delete(id);
           return next;
         });
-      } else if (pendingDelete.kind === "evaluation") {
-        const id = pendingDelete.target.id;
-        await api.deleteEvaluation(id);
-        setEvaluations((items) => items.filter((item) => item.id !== id));
-        setSelectedEvaluations((prev) => {
-          if (!prev.has(id)) return prev;
-          const next = new Set(prev);
-          next.delete(id);
-          return next;
-        });
       } else {
-        const { conversationIds, evaluationIds } = pendingDelete;
-        if (conversationIds.length > 0 || evaluationIds.length > 0) {
-          await api.deleteRecords(conversationIds, evaluationIds);
-        }
-        const conversationSet = new Set(conversationIds);
-        const evaluationSet = new Set(evaluationIds);
-        setConversations((items) => items.filter((item) => !conversationSet.has(item.id)));
-        setEvaluations((items) => items.filter((item) => !evaluationSet.has(item.id)));
+        const { ids } = pendingDelete;
+        if (ids.length > 0) await api.deleteRecords(ids, []);
+        const idSet = new Set(ids);
+        setConversations((items) => items.filter((item) => !idSet.has(item.id)));
         exitSelection();
       }
       setPendingDelete(null);
@@ -331,18 +245,14 @@ export function RecordsPage() {
     if (pendingDelete.kind === "conversation") {
       pendingTitle = "删除这条对话记录？";
       pendingDescription = `「${pendingDelete.target.preview || pendingDelete.target.title || "未命名对话"}」的对话内容、题目和作答会一并删除，且无法恢复。`;
-    } else if (pendingDelete.kind === "evaluation") {
-      pendingTitle = "删除这份评估记录？";
-      pendingDescription = `「${stackName(pendingDelete.target.tech_stack_id)} · ${scopeTextOf(pendingDelete.target)}」的评估结论与建议会一并删除，且无法恢复。`;
     } else {
-      const conversationTotal = pendingDelete.conversationIds.length;
-      const evaluationTotal = pendingDelete.evaluationIds.length;
-      const total = conversationTotal + evaluationTotal;
-      pendingTitle = pendingDelete.kind === "all" ? "清空全部学习记录？" : `删除选中的 ${total} 条记录？`;
+      const total = pendingDelete.ids.length;
+      pendingTitle =
+        pendingDelete.kind === "all" ? "清空全部学习记录？" : `删除选中的 ${total} 条记录？`;
       pendingDescription =
         pendingDelete.kind === "all"
-          ? `将清空全部 ${total} 条学习记录（对话 ${conversationTotal} 条、评估 ${evaluationTotal} 条），删除后无法恢复。`
-          : `将删除选中的 ${total} 条记录（对话 ${conversationTotal} 条、评估 ${evaluationTotal} 条），删除后无法恢复。`;
+          ? `将清空全部 ${total} 条对话记录，删除后无法恢复。`
+          : `将删除选中的 ${total} 条对话记录，删除后无法恢复。`;
     }
   }
 
@@ -456,11 +366,7 @@ export function RecordsPage() {
                     size="sm"
                     onClick={() => {
                       setDeleteError(null);
-                      setPendingDelete({
-                        kind: "selected",
-                        conversationIds: selectedConversationIds,
-                        evaluationIds: selectedEvaluationIds,
-                      });
+                      setPendingDelete({ kind: "selected", ids: selectedConversationIds });
                     }}
                   >
                     <Trash2 className="h-4 w-4" />
@@ -475,8 +381,7 @@ export function RecordsPage() {
                     setDeleteError(null);
                     setPendingDelete({
                       kind: "all",
-                      conversationIds: conversations.map((conversation) => conversation.id),
-                      evaluationIds: evaluations.map((evaluation) => evaluation.id),
+                      ids: conversations.map((conversation) => conversation.id),
                     });
                   }}
                 >
@@ -623,118 +528,6 @@ export function RecordsPage() {
               </button>
             ) : null}
           </div>
-        )}
-      </section>
-
-      <section className="space-y-3">
-        <SectionTitle
-          icon={ClipboardCheck}
-          title="评估记录"
-          count={loading ? undefined : filteredEvaluations.length}
-        />
-        {loading ? (
-          <p className="text-sm text-slate-500">加载中…</p>
-        ) : filteredEvaluations.length === 0 ? (
-          evaluations.length === 0 ? (
-            <EmptyState title="还没有评估" />
-          ) : (
-            <EmptyState title={`${dateFilter} 没有评估记录`} />
-          )
-        ) : (
-          filteredEvaluations.map((evaluation) => {
-            const stack = stackOf(evaluation.tech_stack_id);
-            const scopeText = scopeTextOf(evaluation);
-            const tone =
-              LABEL_TONES.find((item) => evaluation.total >= item.min) ?? LABEL_TONES[2];
-            const checked = selectedEvaluations.has(evaluation.id);
-            return (
-              <Card
-                key={evaluation.id}
-                className={cn(
-                  "group overflow-hidden p-0",
-                  checked && "ring-2 ring-slate-900/10",
-                )}
-              >
-                <div className="flex items-start gap-4 p-5">
-                  {selecting ? (
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      aria-label={`选择评估：${stackName(evaluation.tech_stack_id)} · ${scopeText}`}
-                      className="mt-2 h-4 w-4 shrink-0 cursor-pointer accent-slate-900"
-                      onChange={() => toggleEvaluation(evaluation.id)}
-                    />
-                  ) : null}
-                  <TechIcon
-                    name={stack?.name ?? `#${evaluation.tech_stack_id}`}
-                    icon={stack?.icon}
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-[15px] font-semibold text-slate-900">
-                        {stackName(evaluation.tech_stack_id)}
-                      </p>
-                      <Chip icon={BookOpen}>{scopeText}</Chip>
-                    </div>
-                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                      <Chip icon={CalendarDays}>{formatWhen(evaluation.created_at)}</Chip>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    aria-label="删除评估记录"
-                    title="删除评估记录"
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-300 transition hover:bg-rose-50 hover:text-rose-600 group-hover:text-slate-400"
-                    onClick={() => {
-                      setDeleteError(null);
-                      setPendingDelete({ kind: "evaluation", target: evaluation });
-                    }}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                  <div className="shrink-0 text-right">
-                    <span
-                      className={cn(
-                        "inline-flex items-center rounded-full px-3 py-1 text-sm font-semibold ring-1",
-                        tone.text,
-                        tone.ring,
-                      )}
-                    >
-                      {evaluation.label}
-                    </span>
-                    <p className="mt-1 text-xs text-slate-400">综合表现</p>
-                  </div>
-                </div>
-
-                {evaluation.advice.weak_points || evaluation.advice.review ? (
-                  <div className="space-y-3 border-t border-slate-100 bg-slate-50/60 px-5 py-4">
-                    {evaluation.advice.weak_points ? (
-                      <div className="flex gap-2.5">
-                        <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-rose-50 text-rose-500 ring-1 ring-rose-100">
-                          <AlertTriangle className="h-3.5 w-3.5" />
-                        </span>
-                        <p className="text-sm leading-relaxed text-slate-600">
-                          <span className="font-medium text-slate-800">薄弱点：</span>
-                          {evaluation.advice.weak_points}
-                        </p>
-                      </div>
-                    ) : null}
-                    {evaluation.advice.review ? (
-                      <div className="flex gap-2.5">
-                        <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 ring-1 ring-emerald-100">
-                          <Lightbulb className="h-3.5 w-3.5" />
-                        </span>
-                        <p className="text-sm leading-relaxed text-slate-600">
-                          <span className="font-medium text-slate-800">复习建议：</span>
-                          {evaluation.advice.review}
-                        </p>
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
-              </Card>
-            );
-          })
         )}
       </section>
 

@@ -248,7 +248,6 @@ export function StackPage() {
   const [evaluation] = useState<Evaluation | null>(
     () => (location.state as { evaluation?: Evaluation } | null)?.evaluation ?? null,
   );
-  const [evaluations, setEvaluations] = useState<Evaluation[]>([]);
   const [jobTypes, setJobTypes] = useState<JobType[]>([]);
   const [jobTypeChoices, setJobTypeChoices] = useState<JobTypeCard[]>([]);
   const [joinOpen, setJoinOpen] = useState(false);
@@ -268,18 +267,16 @@ export function StackPage() {
 
   const load = useCallback(async () => {
     try {
-      const [stacks, materialList, progressData, evalList, linked, jobTypeCards] = await Promise.all([
+      const [stacks, materialList, progressData, linked, jobTypeCards] = await Promise.all([
         api.listStacks(),
         api.listMaterials(id),
         api.getProgress(id),
-        api.listEvaluations(id),
         api.getStackJobTypes(id),
         api.listJobTypes(),
       ]);
       setStack(stacks.find((item) => item.id === id) ?? null);
       setMaterials(materialList);
       setProgress(progressData);
-      setEvaluations(evalList);
       setJobTypes(linked);
       setJobTypeChoices(jobTypeCards.filter((card) => !linked.some((jt) => jt.id === card.id)));
       const pending = materialList.filter((item) => item.status === "awaiting_confirm");
@@ -689,31 +686,6 @@ export function StackPage() {
 
       {evaluation ? (
         <EvaluationCard evaluation={evaluation} chapterTitles={chapterTitles} />
-      ) : null}
-
-      {evaluations.length > 0 ? (
-        <details className="text-sm">
-          <summary className="cursor-pointer text-slate-500">
-            历史评估（{evaluations.length} 次）
-          </summary>
-          <div className="mt-3 space-y-3">
-            {evaluations.map((item) => (
-              <Card key={item.id} className="space-y-2">
-                <div className="flex items-center gap-3">
-                  <span className="text-base font-semibold text-sky-700">{item.label}</span>
-                  <span className="flex-1 text-xs text-slate-500">
-                    {item.scope === "chapter"
-                      ? chapterTitles[item.chapter_id ?? 0] ?? `章节 ${item.chapter_id}`
-                      : "技术栈级"}
-                  </span>
-                  <span className="text-xs text-slate-400">
-                    {new Date(item.created_at).toLocaleString("zh-CN")}
-                  </span>
-                </div>
-              </Card>
-            ))}
-          </div>
-        </details>
       ) : null}
 
       {materialDrawerOpen ? (

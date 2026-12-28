@@ -251,6 +251,15 @@ export interface ProfileStats {
   answers: number;
 }
 
+export interface Achievement {
+  key: string;
+  name: string;
+  requirement: string;
+  unlocked: boolean;
+  progress: number;
+  target: number;
+}
+
 export interface ProfileActivity {
   date: string;
   count: number;
@@ -261,6 +270,7 @@ export interface Profile extends CurrentUser {
   cover_version: number;
   joined_at: string;
   stats: ProfileStats;
+  achievements: Achievement[];
   activity: ProfileActivity[];
 }
 

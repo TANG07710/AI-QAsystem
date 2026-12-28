@@ -19,7 +19,13 @@ from app.services.covers import (
     remove_cover_files,
     save_cover,
 )
-from app.services.usage import activity_counts, streak_from_dates, total_counts
+from app.services.achievements import build_achievements
+from app.services.usage import (
+    activity_counts,
+    longest_streak,
+    streak_from_dates,
+    total_counts,
+)
 
 router = APIRouter(prefix="/api/profile", tags=["profile"])
 
@@ -27,6 +33,13 @@ router = APIRouter(prefix="/api/profile", tags=["profile"])
 def _profile_payload(session: Session, user: User) -> dict:
     counts = activity_counts(session, user.id)
     totals = total_counts(session, user.id)
+    active_dates = set(counts)
+    stats = {
+        "streak_days": streak_from_dates(active_dates),
+        "active_days": len(counts),
+        "contributions": sum(counts.values()),
+        **totals,
+    }
     return {
         "id": user.id,
         "login": user.login,
@@ -37,12 +50,10 @@ def _profile_payload(session: Session, user: User) -> dict:
         "cover": user.cover,
         "cover_version": cover_version(user.id) if user.cover else 0,
         "joined_at": user.created_at.isoformat(),
-        "stats": {
-            "streak_days": streak_from_dates(set(counts)),
-            "active_days": len(counts),
-            "contributions": sum(counts.values()),
-            **totals,
-        },
+        "stats": stats,
+        "achievements": build_achievements(
+            session, user.id, stats["answers"], longest_streak(active_dates)
+        ),
         "activity": [
             {"date": day.isoformat(), "count": count}
             for day, count in sorted(counts.items())

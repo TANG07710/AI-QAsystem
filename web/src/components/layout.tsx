@@ -3,12 +3,13 @@ import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet } from "react-router-dom";
 import { api, currentUser, logout, type CurrentUser, type Usage } from "../lib/api";
 import { cn } from "../lib/cn";
-import { CompassSolid, HistorySolid, LayersSolid, UserSolid } from "./nav-icons";
+import { CompassSolid, EvaluationSolid, HistorySolid, LayersSolid, UserSolid } from "./nav-icons";
 
 const NAV = [
   { to: "/", label: "学习方向", icon: CompassSolid, end: true, tone: "#4f7cff" },
   { to: "/stacks", label: "技术栈库", icon: LayersSolid, end: false, tone: "#7c5cf5" },
   { to: "/records", label: "学习记录", icon: HistorySolid, end: false, tone: "#0d9488" },
+  { to: "/evaluations", label: "学习评估", icon: EvaluationSolid, end: false, tone: "#0284c7" },
   { to: "/profile", label: "个人主页", icon: UserSolid, end: false, tone: "#f59e0b" },
 ];
 

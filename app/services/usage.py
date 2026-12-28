@@ -89,6 +89,19 @@ def streak_from_dates(active: set[date]) -> int:
     return streak
 
 
+def longest_streak(active: set[date]) -> int:
+    best = current = 0
+    previous: date | None = None
+    for day in sorted(active):
+        if previous is not None and (day - previous).days == 1:
+            current += 1
+        else:
+            current = 1
+        best = max(best, current)
+        previous = day
+    return best
+
+
 def activity_counts(session: Session, user_id: int, days: int = 371) -> dict[date, int]:
     since = datetime.now(UTC) - timedelta(days=days)
     counts: dict[date, int] = defaultdict(int)

@@ -40,6 +40,20 @@ export function HistorySolid(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+export function EvaluationSolid(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...glyphProps} {...props}>
+      <path
+        d="M9 4.2h6a1.4 1.4 0 0 1 1.4 1.4v1.2H7.6V5.6A1.4 1.4 0 0 1 9 4.2z"
+        fill="currentColor"
+        fillOpacity={0.16}
+      />
+      <path d="M7.6 6.8H6.4a1.9 1.9 0 0 0-1.9 1.9v9.9a1.9 1.9 0 0 0 1.9 1.9h11.2a1.9 1.9 0 0 0 1.9-1.9V8.7a1.9 1.9 0 0 0-1.9-1.9h-1.2" />
+      <path d="M8.8 12.6 10.9 14.7 15.3 10.3" />
+    </svg>
+  );
+}
+
 export function UserSolid(props: SVGProps<SVGSVGElement>) {
   return (
     <svg {...glyphProps} {...props}>
