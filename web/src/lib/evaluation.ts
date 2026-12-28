@@ -27,7 +27,7 @@ export function formatWhen(value: string) {
 }
 
 export function scopeText(item: Evaluation, chapterTitles: Record<number, string>) {
-  if (item.scope !== "chapter") return "技术栈级";
+  if (item.scope !== "chapter") return null;
   return chapterTitles[item.chapter_id ?? -1] ?? `章节 #${item.chapter_id}`;
 }
 

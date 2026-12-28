@@ -287,10 +287,11 @@ export function EvaluationsPage() {
                 const trendMeta = trend ? TREND_META[trend] : null;
                 const TrendIcon = trendMeta?.icon;
                 const checked = selected.has(item.id);
+                const scope = scopeText(item, chapterTitles);
                 const rowBody = (
                   <>
                     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-                      <Chip icon={BookOpen}>{scopeText(item, chapterTitles)}</Chip>
+                      {scope ? <Chip icon={BookOpen}>{scope}</Chip> : null}
                       <Chip icon={CalendarDays}>{formatWhen(item.created_at)}</Chip>
                     </div>
                     {index === 0 ? <Badge tone="info">最新</Badge> : null}
@@ -324,7 +325,7 @@ export function EvaluationsPage() {
                         <input
                           type="checkbox"
                           checked={checked}
-                          aria-label={`选择评估：${scopeText(item, chapterTitles)}`}
+                          aria-label={`选择评估：${scope ?? formatWhen(item.created_at)}`}
                           className="h-4 w-4 shrink-0 cursor-pointer accent-slate-900"
                           onChange={() => toggleItem(item.id)}
                         />

@@ -208,7 +208,9 @@ export function EvaluationDetailPage() {
                     {stack?.name ?? "学习评估"}
                   </p>
                   <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                    <Chip icon={BookOpen}>{scopeText(evaluation, chapterTitles)}</Chip>
+                    {scopeText(evaluation, chapterTitles) ? (
+                      <Chip icon={BookOpen}>{scopeText(evaluation, chapterTitles)}</Chip>
+                    ) : null}
                     <Chip icon={CalendarDays}>{formatWhen(evaluation.created_at)}</Chip>
                   </div>
                 </div>
@@ -261,7 +263,10 @@ export function EvaluationDetailPage() {
                   删除这份评估记录？
                 </h2>
                 <p className="mt-1 text-sm leading-relaxed text-slate-500">
-                  「{stack?.name ?? "当前技术栈"} · {scopeText(evaluation, chapterTitles)}
+                  「{stack?.name ?? "当前技术栈"}
+                  {scopeText(evaluation, chapterTitles)
+                    ? ` · ${scopeText(evaluation, chapterTitles)}`
+                    : ""}
                   」的评估结论与建议会一并删除，且无法恢复。
                 </p>
               </div>
