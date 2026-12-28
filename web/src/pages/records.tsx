@@ -1,20 +1,20 @@
 import {
-  Activity,
   AlertTriangle,
   BookOpen,
   CalendarDays,
   ChevronRight,
-  CircleHelp,
   ClipboardCheck,
-  Layers,
   Lightbulb,
   Loader2,
   MessagesSquare,
+  Search,
   Trash2,
+  Video,
+  X,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Chip } from "../components/chip";
 import { HistorySolid, NavIconTile } from "../components/nav-icons";
 import { TechIcon } from "../components/tech-icon";
@@ -65,6 +65,33 @@ function dayKey(value: string) {
   return localDayKey(new Date(value));
 }
 
+function isYesterday(key: string) {
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  return key === localDayKey(yesterday);
+}
+
+function formatListTime(value: string) {
+  const date = new Date(value);
+  const key = localDayKey(date);
+  if (key === localDayKey(new Date())) {
+    return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+  }
+  if (isYesterday(key)) return "昨天";
+  if (date.getFullYear() === new Date().getFullYear()) {
+    return `${date.getMonth() + 1}月${date.getDate()}日`;
+  }
+  return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`;
+}
+
+function dayLabel(key: string) {
+  if (key === localDayKey(new Date())) return "今天";
+  if (isYesterday(key)) return "昨天";
+  const [year, month, day] = key.split("-").map(Number);
+  if (year === new Date().getFullYear()) return `${month}月${day}日`;
+  return `${year}年${month}月${day}日`;
+}
+
 const LABEL_TONES: { min: number; text: string; ring: string }[] = [
   { min: 75, text: "text-emerald-600", ring: "bg-emerald-50 ring-emerald-100" },
   { min: 40, text: "text-amber-600", ring: "bg-amber-50 ring-amber-100" },
@@ -78,6 +105,7 @@ type PendingDelete =
   | { kind: "all"; conversationIds: number[]; evaluationIds: number[] };
 
 export function RecordsPage() {
+  const navigate = useNavigate();
   const [stacks, setStacks] = useState<TechStack[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [evaluations, setEvaluations] = useState<Evaluation[]>([]);
@@ -92,6 +120,11 @@ export function RecordsPage() {
   const [selecting, setSelecting] = useState(false);
   const [selectedConversations, setSelectedConversations] = useState<Set<number>>(new Set());
   const [selectedEvaluations, setSelectedEvaluations] = useState<Set<number>>(new Set());
+  const [search, setSearch] = useState("");
+  const [searchResults, setSearchResults] = useState<Conversation[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [visibleLimit, setVisibleLimit] = useState(20);
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     async function load() {
@@ -132,6 +165,39 @@ export function RecordsPage() {
     void load();
   }, []);
 
+  useEffect(() => {
+    const keyword = search.trim();
+    if (!keyword) {
+      setSearchResults(null);
+      setSearching(false);
+      return;
+    }
+    let cancelled = false;
+    setSearching(true);
+    const timer = setTimeout(async () => {
+      try {
+        const list = await api.listConversations(undefined, keyword);
+        if (!cancelled) setSearchResults(list);
+      } catch (exc) {
+        if (!cancelled) {
+          setSearchResults([]);
+          setError(exc instanceof Error ? exc.message : "搜索失败");
+        }
+      } finally {
+        if (!cancelled) setSearching(false);
+      }
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [search]);
+
+  useEffect(() => {
+    setVisibleLimit(20);
+    setExpandedGroups(new Set());
+  }, [dateFilter, search]);
+
   const stackOf = (id: number) => stacks.find((stack) => stack.id === id);
   const stackName = (id: number) => stackOf(id)?.name ?? `#${id}`;
   const scopeTextOf = (evaluation: Evaluation) =>
@@ -139,21 +205,42 @@ export function RecordsPage() {
       ? chapterTitles[evaluation.chapter_id ?? -1] ?? `章节 #${evaluation.chapter_id}`
       : "技术栈级";
 
-  const filteredConversations = dateFilter
-    ? conversations.filter((conversation) => dayKey(conversation.created_at) === dateFilter)
-    : conversations;
+  const keyword = search.trim();
+  // 搜索时直接看全部日期里命中的对话，不再叠加日期筛选。
+  const searchedConversations = keyword ? (searchResults ?? []) : conversations;
+  const filteredConversations = keyword
+    ? searchedConversations
+    : dateFilter
+      ? searchedConversations.filter((conversation) => dayKey(conversation.created_at) === dateFilter)
+      : searchedConversations;
   const filteredEvaluations = dateFilter
     ? evaluations.filter((evaluation) => dayKey(evaluation.created_at) === dateFilter)
     : evaluations;
 
-  const selectedConversationIds = filteredConversations
+  // 按天分组，每批最多渲染 20 条，长列表不用一次翻到底。
+  const pagedConversations = filteredConversations.slice(0, visibleLimit);
+  const conversationGroups: { key: string; items: Conversation[] }[] = [];
+  for (const conversation of pagedConversations) {
+    const key = dayKey(conversation.created_at);
+    const last = conversationGroups.at(-1);
+    if (last && last.key === key) last.items.push(conversation);
+    else conversationGroups.push({ key, items: [conversation] });
+  }
+  const groupTotals = new Map<string, number>();
+  for (const conversation of filteredConversations) {
+    const key = dayKey(conversation.created_at);
+    groupTotals.set(key, (groupTotals.get(key) ?? 0) + 1);
+  }
+  const remainingConversations = filteredConversations.length - pagedConversations.length;
+
+  const selectedConversationIds = pagedConversations
     .filter((conversation) => selectedConversations.has(conversation.id))
     .map((conversation) => conversation.id);
   const selectedEvaluationIds = filteredEvaluations
     .filter((evaluation) => selectedEvaluations.has(evaluation.id))
     .map((evaluation) => evaluation.id);
   const selectedCount = selectedConversationIds.length + selectedEvaluationIds.length;
-  const visibleCount = filteredConversations.length + filteredEvaluations.length;
+  const visibleCount = pagedConversations.length + filteredEvaluations.length;
   const allSelected = visibleCount > 0 && selectedCount === visibleCount;
   const totalCount = conversations.length + evaluations.length;
 
@@ -190,7 +277,7 @@ export function RecordsPage() {
       clearSelection();
       return;
     }
-    setSelectedConversations(new Set(filteredConversations.map((conversation) => conversation.id)));
+    setSelectedConversations(new Set(pagedConversations.map((conversation) => conversation.id)));
     setSelectedEvaluations(new Set(filteredEvaluations.map((evaluation) => evaluation.id)));
   }
 
@@ -276,7 +363,8 @@ export function RecordsPage() {
               title="对话历史"
               count={loading ? undefined : filteredConversations.length}
             />
-            <div className="relative flex items-center gap-1 text-xs text-slate-400">
+            {keyword ? null : (
+              <div className="relative flex items-center gap-1 text-xs text-slate-400">
               <button
                 type="button"
                 aria-label="按日期筛选学习记录"
@@ -326,9 +414,35 @@ export function RecordsPage() {
                   显示全部
                 </button>
               ) : null}
-            </div>
+              </div>
+            )}
           </div>
-          {!loading && totalCount > 0 && visibleCount > 0 ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                value={search}
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                  exitSelection();
+                }}
+                placeholder="搜索对话"
+                aria-label="搜索对话"
+                className="h-8 w-44 rounded-lg border border-slate-200 bg-white/80 pl-7 pr-7 text-xs text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-slate-300"
+              />
+              {search ? (
+                <button
+                  type="button"
+                  aria-label="清空搜索"
+                  title="清空搜索"
+                  className="absolute right-1.5 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                  onClick={() => setSearch("")}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              ) : null}
+            </div>
+            {!loading && totalCount > 0 && visibleCount > 0 ? (
             selecting ? (
               <div className="flex flex-wrap items-center gap-2">
                 {visibleCount > 0 ? (
@@ -379,94 +493,152 @@ export function RecordsPage() {
               </Button>
             )
           ) : null}
+          </div>
         </div>
         {loading ? (
           <p className="text-sm text-slate-500">加载中…</p>
+        ) : keyword && searching && searchResults === null ? (
+          <p className="text-sm text-slate-500">搜索中…</p>
         ) : filteredConversations.length === 0 ? (
-          conversations.length === 0 ? (
+          keyword ? (
+            <EmptyState title={`没有找到与「${keyword}」相关的对话`} />
+          ) : conversations.length === 0 ? (
             <EmptyState title="还没有对话" />
           ) : (
             <EmptyState title={`${dateFilter} 没有对话记录`} />
           )
         ) : (
-          <div className="space-y-2.5">
-            {filteredConversations.map((conversation) => {
-              const stack = stackOf(conversation.tech_stack_id);
-              const practicing = conversation.status === "practicing";
-              const checked = selectedConversations.has(conversation.id);
+          <div className="space-y-4">
+            {conversationGroups.map((group) => {
+              const expanded = expandedGroups.has(group.key);
+              const shown = expanded ? group.items : group.items.slice(0, 5);
+              const hiddenCount = group.items.length - shown.length;
               return (
-                <div
-                  key={conversation.id}
-                  className={cn(
-                    "group flex items-center gap-2 rounded-2xl border bg-white/85 p-4 shadow-xs backdrop-blur-[2px] transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md hover:shadow-slate-200/60",
-                    checked ? "border-slate-400 ring-2 ring-slate-900/10" : "border-white/90",
-                  )}
-                >
-                  {selecting ? (
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      aria-label={`选择对话：${conversation.title || "未命名对话"}`}
-                      className="h-4 w-4 shrink-0 cursor-pointer accent-slate-900"
-                      onChange={() => toggleConversation(conversation.id)}
-                    />
-                  ) : null}
-                  <Link
-                    to={`/records/${conversation.id}`}
-                    className="flex min-w-0 flex-1 items-center gap-4"
-                  >
-                    <TechIcon
-                      name={stack?.name ?? `#${conversation.tech_stack_id}`}
-                      icon={stack?.icon}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold text-slate-900">
-                        {conversation.title || "未命名对话"}
-                      </p>
-                      {conversation.preview ? (
-                        <p className="mt-0.5 truncate text-xs text-slate-500">
-                          {conversation.preview}
-                        </p>
-                      ) : null}
-                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                        <Chip icon={Layers}>{stackName(conversation.tech_stack_id)}</Chip>
-                        <Chip icon={CalendarDays}>{formatWhen(conversation.created_at)}</Chip>
-                        <Badge
-                          tone={practicing ? "info" : "warning"}
-                          className="gap-1 px-2.5 py-1"
-                        >
-                          {practicing ? (
-                            <Activity className="h-3.5 w-3.5" />
-                          ) : (
-                            <CircleHelp className="h-3.5 w-3.5" />
+                <div key={group.key} className="space-y-1.5">
+                  <div className="sticky top-0 z-10 flex items-center gap-2 bg-[#f3f6fd]/85 px-1 py-1.5 text-xs font-medium text-slate-500 backdrop-blur">
+                    {dayLabel(group.key)}
+                    <span className="font-normal text-slate-400">
+                      {groupTotals.get(group.key) ?? group.items.length} 条
+                    </span>
+                  </div>
+                  <div className="overflow-hidden rounded-2xl border border-white/90 bg-white/85 shadow-[0_18px_36px_-30px_rgba(64,84,150,0.55)] backdrop-blur-[2px]">
+                    {shown.map((conversation, index) => {
+                      const stack = stackOf(conversation.tech_stack_id);
+                      const practicing = conversation.status === "practicing";
+                      const checked = selectedConversations.has(conversation.id);
+                      return (
+                        <div
+                          key={conversation.id}
+                          className={cn(
+                            "group flex items-center gap-2.5 px-3.5 py-3 transition",
+                            index > 0 && "border-t border-slate-100",
+                            checked ? "bg-slate-50" : "hover:bg-slate-50/80",
                           )}
-                          {practicing ? "练习中" : "待确认范围"}
-                        </Badge>
-                      </div>
-                    </div>
-                  </Link>
-                  <button
-                    type="button"
-                    aria-label="删除对话记录"
-                    title="删除对话记录"
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
-                    onClick={() => {
-                      setDeleteError(null);
-                      setPendingDelete({ kind: "conversation", target: conversation });
-                    }}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                  <Link
-                    to={`/records/${conversation.id}`}
-                    aria-label="查看记录"
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-50 text-slate-400 transition group-hover:bg-slate-900 group-hover:text-white"
-                  >
-                    <ChevronRight className="h-4 w-4" />
-                  </Link>
+                        >
+                          {selecting ? (
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              aria-label={`选择对话：${conversation.title || "未命名对话"}`}
+                              className="h-4 w-4 shrink-0 cursor-pointer accent-slate-900"
+                              onChange={() => toggleConversation(conversation.id)}
+                            />
+                          ) : null}
+                          <Link
+                            to={`/records/${conversation.id}`}
+                            className="flex min-w-0 flex-1 items-center gap-3"
+                          >
+                            <TechIcon
+                              name={stack?.name ?? `#${conversation.tech_stack_id}`}
+                              icon={stack?.icon}
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-baseline gap-2">
+                                <p className="truncate text-sm font-semibold text-slate-900">
+                                  {conversation.title || "未命名对话"}
+                                </p>
+                                <span className="ml-auto shrink-0 text-[11px] tabular-nums text-slate-400">
+                                  {formatListTime(conversation.created_at)}
+                                </span>
+                              </div>
+                              <div className="mt-0.5 flex items-center gap-2">
+                                <p className="min-w-0 flex-1 truncate text-xs text-slate-500">
+                                  {conversation.preview || "还没有对话内容"}
+                                </p>
+                                <Badge
+                                  tone={practicing ? "info" : "warning"}
+                                  className="shrink-0 px-2 py-0 text-[10px]"
+                                >
+                                  {practicing ? "练习中" : "待确认"}
+                                </Badge>
+                              </div>
+                            </div>
+                          </Link>
+                          <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100 max-sm:opacity-100">
+                            <button
+                              type="button"
+                              aria-label="进入视频通话"
+                              title="视频通话"
+                              className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 transition hover:bg-sky-50 hover:text-sky-600"
+                              onClick={() =>
+                                navigate(`/conversations/${conversation.id}`, {
+                                  state: { autoCall: true, camera: true, from: "/records" },
+                                })
+                              }
+                            >
+                              <Video className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label="删除对话记录"
+                              title="删除对话记录"
+                              className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                              onClick={() => {
+                                setDeleteError(null);
+                                setPendingDelete({ kind: "conversation", target: conversation });
+                              }}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                          <Link
+                            to={`/records/${conversation.id}`}
+                            aria-label="查看记录"
+                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-slate-300 transition group-hover:bg-slate-900 group-hover:text-white"
+                          >
+                            <ChevronRight className="h-4 w-4" />
+                          </Link>
+                        </div>
+                      );
+                    })}
+                    {hiddenCount > 0 ? (
+                      <button
+                        type="button"
+                        className="w-full border-t border-slate-100 py-2 text-center text-xs text-slate-500 transition hover:bg-slate-50 hover:text-slate-800"
+                        onClick={() =>
+                          setExpandedGroups((current) => {
+                            const next = new Set(current);
+                            next.add(group.key);
+                            return next;
+                          })
+                        }
+                      >
+                        展开本组其余 {hiddenCount} 条
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
               );
             })}
+            {remainingConversations > 0 ? (
+              <button
+                type="button"
+                className="mx-auto block rounded-full border border-slate-200 bg-white/80 px-4 py-1.5 text-xs text-slate-600 transition hover:bg-white hover:text-slate-900"
+                onClick={() => setVisibleLimit((value) => value + 20)}
+              >
+                加载更多（还有 {remainingConversations} 条）
+              </button>
+            ) : null}
           </div>
         )}
       </section>

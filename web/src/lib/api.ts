@@ -357,10 +357,13 @@ export const api = {
       body: JSON.stringify({ status }),
     }),
 
-  listConversations: (stackId?: number) =>
-    request<Conversation[]>(
-      stackId ? `/api/conversations?tech_stack_id=${stackId}` : "/api/conversations",
-    ),
+  listConversations: (stackId?: number, q?: string) => {
+    const params = new URLSearchParams();
+    if (stackId) params.set("tech_stack_id", String(stackId));
+    if (q) params.set("q", q);
+    const query = params.toString();
+    return request<Conversation[]>(query ? `/api/conversations?${query}` : "/api/conversations");
+  },
   createConversation: (stackId: number, title: string, style: "chat" | "call" = "chat") =>
     request<Conversation>("/api/conversations", json({ tech_stack_id: stackId, title, style })),
   getConversation: (id: number) => request<ConversationDetail>(`/api/conversations/${id}`),

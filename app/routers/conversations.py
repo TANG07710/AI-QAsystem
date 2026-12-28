@@ -50,6 +50,21 @@ def _preview_text(content: str) -> str:
     return text if len(text) <= PREVIEW_MAX_CHARS else f"{text[: PREVIEW_MAX_CHARS - 1]}…"
 
 
+def _hit_snippet(content: str, keyword: str) -> str:
+    text = " ".join(content.split())
+    index = text.lower().find(keyword.lower())
+    if index < 0:
+        return _preview_text(text)
+    start = max(0, index - 14)
+    end = min(len(text), index + len(keyword) + 34)
+    snippet = text[start:end]
+    if start > 0:
+        snippet = f"…{snippet}"
+    if end < len(text):
+        snippet = f"{snippet}…"
+    return snippet
+
+
 def _asked_stems(session: Session, conversation_id: int) -> list[str]:
     stems = (
         session.query(Question.stem)
@@ -115,6 +130,7 @@ def create_conversation(
 @router.get("/conversations", response_model=list[ConversationOut])
 def list_conversations(
     tech_stack_id: int | None = None,
+    q: str | None = None,
     user: User = Depends(get_current_user),
     session: Session = Depends(get_db),
 ) -> list[ConversationOut]:
@@ -122,27 +138,42 @@ def list_conversations(
     if tech_stack_id is not None:
         query = query.filter(Conversation.tech_stack_id == tech_stack_id)
     conversations = query.order_by(Conversation.id.desc()).all()
+    keyword = (q or "").strip()
+    needle = keyword.lower()
     previews: dict[int, str] = {}
+    hits: dict[int, str] = {}
     if conversations:
         rows = (
-            session.query(Message.conversation_id, Message.content)
+            session.query(Message.conversation_id, Message.role, Message.content)
             .filter(
                 Message.conversation_id.in_([conversation.id for conversation in conversations]),
-                Message.role == "user",
                 Message.kind == "text",
             )
             .order_by(Message.id)
             .all()
         )
         # 按 id 升序遍历，每个对话只取第一条用户文本，作为学习记录的标识。
-        for conversation_id, content in rows:
-            previews.setdefault(conversation_id, _preview_text(content))
-    return [
-        ConversationOut.model_validate(conversation).model_copy(
-            update={"preview": previews.get(conversation.id, "")}
+        for conversation_id, role, content in rows:
+            if role == "user":
+                previews.setdefault(conversation_id, content)
+            if needle and conversation_id not in hits and needle in content.lower():
+                hits[conversation_id] = content
+    items: list[ConversationOut] = []
+    for conversation in conversations:
+        first = previews.get(conversation.id, "")
+        if needle:
+            title_hit = needle in (conversation.title or "").lower()
+            hit = hits.get(conversation.id)
+            if not title_hit and hit is None:
+                continue
+            # 命中在正文中间时直接把片段当预览，让学习者知道为什么被搜出来。
+            preview = _hit_snippet(hit, keyword) if hit and needle not in first.lower() else _preview_text(first)
+        else:
+            preview = _preview_text(first)
+        items.append(
+            ConversationOut.model_validate(conversation).model_copy(update={"preview": preview})
         )
-        for conversation in conversations
-    ]
+    return items
 
 
 @router.get("/conversations/{conversation_id}", response_model=ConversationDetail)

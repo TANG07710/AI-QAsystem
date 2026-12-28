@@ -1,10 +1,11 @@
-import { ArrowLeft, Layers, Loader2, Send, Sparkles, Video } from "lucide-react";
+import { ArrowLeft, Layers, Loader2, Mic, Send, Sparkles, Square, Video } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Chip } from "../components/chip";
 import { TechIcon } from "../components/tech-icon";
 import { UserAvatar } from "../components/user-avatar";
-import { Badge, Button, Card, Textarea } from "../components/ui";
+import { VoiceBars } from "../components/voice-bars";
+import { Badge, Card } from "../components/ui";
 import {
   api,
   currentUser,
@@ -14,6 +15,8 @@ import {
   type TechStack,
 } from "../lib/api";
 import { cn } from "../lib/cn";
+import { LiveListener } from "../lib/live-mic";
+import { transcribe } from "../lib/speech";
 
 const NOT_COVERED = "【资料未覆盖】";
 
@@ -66,8 +69,23 @@ export function RecordDetailPage() {
   const [streamText, setStreamText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [dictationState, setDictationState] = useState<
+    "idle" | "starting" | "recording" | "transcribing"
+  >("idle");
+  const [liveText, setLiveText] = useState("");
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
+  const mountedRef = useRef(true);
+  const hintRef = useRef("");
+  const dictationListenerRef = useRef<LiveListener | null>(null);
+  const dictationActiveRef = useRef(false);
+  const dictationSeqRef = useRef(0);
+  const dictationPartialBusyRef = useRef(false);
+  const dictationPendingPartialRef = useRef<{ blob: Blob; seq: number } | null>(null);
+  const dictationChainRef = useRef<Promise<void>>(Promise.resolve());
+  const dictationGotTextRef = useRef(false);
+  const dictationErrorRef = useRef(false);
 
   const load = useCallback(async () => {
     try {
@@ -82,15 +100,30 @@ export function RecordDetailPage() {
   }, [id]);
 
   useEffect(() => {
+    mountedRef.current = true;
     void load();
-    return () => abortRef.current?.abort();
+    return () => {
+      mountedRef.current = false;
+      dictationActiveRef.current = false;
+      dictationListenerRef.current?.stop();
+      dictationListenerRef.current = null;
+      abortRef.current?.abort();
+    };
   }, [load]);
+
+  useEffect(() => {
+    const element = composerRef.current;
+    if (!element) return;
+    element.style.height = "auto";
+    element.style.height = `${Math.min(element.scrollHeight, 180)}px`;
+  }, [input]);
 
   useEffect(() => {
     void currentUser().then(setUser).catch(() => {});
   }, []);
 
   const messages = detail?.messages.filter((message) => message.kind === "text") ?? [];
+  hintRef.current = stack?.name ?? detail?.conversation.title ?? "";
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -98,7 +131,7 @@ export function RecordDetailPage() {
 
   async function send() {
     const content = input.trim();
-    if (!content || busy) return;
+    if (!content || busy || dictationState !== "idle") return;
     const controller = new AbortController();
     abortRef.current = controller;
     setInput("");
@@ -127,6 +160,143 @@ export function RecordDetailPage() {
       }
     }
   }
+
+  function appendDictation(text: string) {
+    setInput((current) => {
+      const trimmed = current.replace(/\s+$/, "");
+      if (!trimmed) return text;
+      const needsSpace = /[A-Za-z0-9]$/.test(trimmed) && /^[A-Za-z0-9]/.test(text);
+      return `${trimmed}${needsSpace ? " " : ""}${text}`;
+    });
+  }
+
+  async function runDictationPartial(blob: Blob, seq: number) {
+    dictationPartialBusyRef.current = true;
+    try {
+      const text = (await transcribe(blob, hintRef.current)).trim();
+      if (text && dictationActiveRef.current && seq === dictationSeqRef.current) {
+        setLiveText(text);
+      }
+    } catch {
+      // 临时识别失败不影响正式结果。
+    } finally {
+      dictationPartialBusyRef.current = false;
+      const pendingPartial = dictationPendingPartialRef.current;
+      dictationPendingPartialRef.current = null;
+      if (pendingPartial && dictationActiveRef.current) {
+        void runDictationPartial(pendingPartial.blob, pendingPartial.seq);
+      }
+    }
+  }
+
+  function handleDictationPartial(blob: Blob) {
+    if (!dictationActiveRef.current) return;
+    const seq = dictationSeqRef.current;
+    if (dictationPartialBusyRef.current) {
+      dictationPendingPartialRef.current = { blob, seq };
+      return;
+    }
+    void runDictationPartial(blob, seq);
+  }
+
+  function handleDictationUtterance(blob: Blob) {
+    const seq = dictationSeqRef.current;
+    dictationChainRef.current = dictationChainRef.current.then(async () => {
+      try {
+        const text = (await transcribe(blob, hintRef.current)).trim();
+        if (!text || !mountedRef.current) return;
+        dictationGotTextRef.current = true;
+        appendDictation(text);
+        if (seq === dictationSeqRef.current) setLiveText("");
+      } catch (exc) {
+        if (mountedRef.current && !(exc instanceof DOMException && exc.name === "AbortError")) {
+          dictationErrorRef.current = true;
+          setError(exc instanceof Error ? exc.message : "语音识别失败，请重试");
+        }
+      }
+    });
+  }
+
+  async function startDictationStream() {
+    if (dictationState !== "idle") return;
+    setDictationState("starting");
+    setError(null);
+    setLiveText("");
+    dictationActiveRef.current = false;
+    dictationSeqRef.current += 1;
+    dictationPendingPartialRef.current = null;
+    dictationGotTextRef.current = false;
+    dictationErrorRef.current = false;
+    dictationChainRef.current = Promise.resolve();
+    const listener = new LiveListener({
+      onSpeechStart: () => {
+        dictationSeqRef.current += 1;
+        dictationPendingPartialRef.current = null;
+        setLiveText("");
+      },
+      onPartial: (blob) => handleDictationPartial(blob),
+      onUtterance: (blob) => handleDictationUtterance(blob),
+    });
+    try {
+      await listener.start();
+      if (!mountedRef.current) {
+        listener.stop();
+        return;
+      }
+      dictationListenerRef.current = listener;
+      dictationActiveRef.current = true;
+      setDictationState("recording");
+    } catch (exc) {
+      listener.stop();
+      if (!mountedRef.current) return;
+      dictationListenerRef.current = null;
+      setDictationState("idle");
+      const denied = exc instanceof DOMException && exc.name === "NotAllowedError";
+      setError(
+        denied
+          ? "麦克风未授权，请在地址栏允许麦克风后重试"
+          : exc instanceof Error
+            ? exc.message
+            : "麦克风不可用，可以继续用文字输入",
+      );
+    }
+  }
+
+  async function stopDictationStream() {
+    const listener = dictationListenerRef.current;
+    dictationListenerRef.current = null;
+    dictationActiveRef.current = false;
+    dictationPendingPartialRef.current = null;
+    setDictationState("transcribing");
+    listener?.flush();
+    listener?.stop();
+    setLiveText("");
+    await dictationChainRef.current;
+    if (!mountedRef.current) return;
+    if (!dictationGotTextRef.current && !dictationErrorRef.current) {
+      setError("没有听清，请再说一次");
+    }
+    setDictationState("idle");
+  }
+
+  async function toggleDictation() {
+    if (dictationState === "recording") {
+      await stopDictationStream();
+      return;
+    }
+    if (dictationState !== "idle") return;
+    await startDictationStream();
+  }
+
+  const busyHint = busy
+    ? "猫猫老师正在回复…"
+    : dictationState === "starting"
+      ? "正在打开麦克风…"
+      : dictationState === "recording"
+        ? "正在实时转文字，说完点停止结束"
+        : dictationState === "transcribing"
+          ? "正在识别语音…"
+          : "";
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-5">
@@ -160,7 +330,7 @@ export function RecordDetailPage() {
 
       {error ? <p className="text-sm text-rose-600">{error}</p> : null}
 
-      <Card className="max-h-[60vh] space-y-4 overflow-y-auto bg-slate-50/60 p-4 sm:p-6">
+      <Card className="max-h-[60vh] space-y-3 overflow-y-auto bg-slate-50/60 p-4 sm:p-5">
         {messages.length === 0 && !pending ? (
           <p className="py-6 text-center text-sm text-slate-500">这段记录还没有文字对话</p>
         ) : null}
@@ -193,11 +363,12 @@ export function RecordDetailPage() {
         <div ref={bottomRef} />
       </Card>
 
-      <Card className="space-y-3">
-        <Textarea
-          rows={2}
-          placeholder="继续和猫猫老师聊聊…"
+      <div className="rounded-[26px] border border-slate-200 bg-white px-4 py-3 shadow-[0_18px_40px_-28px_rgba(64,84,150,0.55)]">
+        <textarea
+          ref={composerRef}
+          rows={1}
           value={input}
+          placeholder="继续和猫猫老师聊聊…"
           onChange={(event) => setInput(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -205,28 +376,69 @@ export function RecordDetailPage() {
               void send();
             }
           }}
+          className="max-h-[180px] w-full resize-none bg-transparent text-[15px] leading-6 text-slate-800 outline-none placeholder:text-slate-400"
         />
-        <div className="flex items-center justify-between gap-2">
-          <Button
-            variant="secondary"
-            aria-label="进入视频通话"
-            title="进入视频通话"
-            disabled={!detail || busy}
-            onClick={() =>
-              navigate(`/conversations/${id}`, {
-                state: { autoCall: true, camera: true, from: "/records" },
-              })
-            }
-          >
-            <Video className="h-4 w-4" />
-            视频通话
-          </Button>
-          <Button disabled={!input.trim() || busy} onClick={() => void send()}>
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-            发送
-          </Button>
+        {dictationState === "recording" && liveText ? (
+          <p className="mt-1 line-clamp-2 text-[15px] leading-6 text-slate-400">{liveText}</p>
+        ) : null}
+        <div className="mt-1.5 flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2 text-xs text-slate-400">
+            {dictationState === "recording" ? <VoiceBars className="shrink-0" /> : null}
+            {busyHint ? <span className="truncate">{busyHint}</span> : null}
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              aria-label={dictationState === "recording" ? "结束录音并转文字" : "语音转文字"}
+              title={dictationState === "recording" ? "结束录音并转文字" : "语音转文字"}
+              disabled={
+                !detail || busy || dictationState === "starting" || dictationState === "transcribing"
+              }
+              className={cn(
+                "flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition disabled:opacity-60",
+                dictationState === "recording"
+                  ? "bg-rose-500 text-white shadow-sm shadow-rose-500/30 hover:bg-rose-600"
+                  : dictationState !== "idle"
+                    ? "bg-sky-50 text-sky-600 ring-1 ring-sky-200"
+                    : "text-slate-400 hover:bg-slate-100 hover:text-slate-700",
+              )}
+              onClick={() => void toggleDictation()}
+            >
+              {dictationState === "starting" || dictationState === "transcribing" ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : dictationState === "recording" ? (
+                <Square className="h-3.5 w-3.5 fill-current" />
+              ) : (
+                <Mic className="h-4 w-4" />
+              )}
+            </button>
+            <button
+              type="button"
+              aria-label="进入视频通话"
+              title="视频通话"
+              disabled={!detail || busy || dictationState !== "idle"}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 disabled:opacity-60"
+              onClick={() =>
+                navigate(`/conversations/${id}`, {
+                  state: { autoCall: true, camera: true, from: "/records" },
+                })
+              }
+            >
+              <Video className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              aria-label="发送"
+              title="发送"
+              disabled={!input.trim() || busy || dictationState !== "idle"}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-900 text-white transition hover:bg-slate-700 disabled:bg-slate-200 disabled:text-slate-400"
+              onClick={() => void send()}
+            >
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+            </button>
+          </div>
         </div>
-      </Card>
+      </div>
     </div>
   );
 }
