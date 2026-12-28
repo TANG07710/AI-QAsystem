@@ -98,6 +98,8 @@ const LABEL_TONES: { min: number; text: string; ring: string }[] = [
   { min: 0, text: "text-rose-500", ring: "bg-rose-50 ring-rose-100" },
 ];
 
+const VISIBLE_STEP = 10;
+
 type PendingDelete =
   | { kind: "conversation"; target: Conversation }
   | { kind: "evaluation"; target: Evaluation }
@@ -115,7 +117,7 @@ export function RecordsPage() {
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [dateFilter, setDateFilter] = useState(() => localDayKey(new Date()));
+  const [dateFilter, setDateFilter] = useState("");
   const dateInputRef = useRef<HTMLInputElement>(null);
   const [selecting, setSelecting] = useState(false);
   const [selectedConversations, setSelectedConversations] = useState<Set<number>>(new Set());
@@ -123,8 +125,7 @@ export function RecordsPage() {
   const [search, setSearch] = useState("");
   const [searchResults, setSearchResults] = useState<Conversation[] | null>(null);
   const [searching, setSearching] = useState(false);
-  const [visibleLimit, setVisibleLimit] = useState(20);
-  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
+  const [visibleLimit, setVisibleLimit] = useState(VISIBLE_STEP);
 
   useEffect(() => {
     async function load() {
@@ -194,8 +195,7 @@ export function RecordsPage() {
   }, [search]);
 
   useEffect(() => {
-    setVisibleLimit(20);
-    setExpandedGroups(new Set());
+    setVisibleLimit(VISIBLE_STEP);
   }, [dateFilter, search]);
 
   const stackOf = (id: number) => stacks.find((stack) => stack.id === id);
@@ -217,7 +217,7 @@ export function RecordsPage() {
     ? evaluations.filter((evaluation) => dayKey(evaluation.created_at) === dateFilter)
     : evaluations;
 
-  // 按天分组，每批最多渲染 20 条，长列表不用一次翻到底。
+  // 按天分组，默认最多渲染 10 条，超出后点「显示更多」再展开下一批。
   const pagedConversations = filteredConversations.slice(0, visibleLimit);
   const conversationGroups: { key: string; items: Conversation[] }[] = [];
   for (const conversation of pagedConversations) {
@@ -510,9 +510,7 @@ export function RecordsPage() {
         ) : (
           <div className="space-y-4">
             {conversationGroups.map((group) => {
-              const expanded = expandedGroups.has(group.key);
-              const shown = expanded ? group.items : group.items.slice(0, 5);
-              const hiddenCount = group.items.length - shown.length;
+              const shown = group.items;
               return (
                 <div key={group.key} className="space-y-1.5">
                   <div className="sticky top-0 z-10 flex items-center gap-2 bg-[#f3f6fd]/85 px-1 py-1.5 text-xs font-medium text-slate-500 backdrop-blur">
@@ -611,21 +609,6 @@ export function RecordsPage() {
                         </div>
                       );
                     })}
-                    {hiddenCount > 0 ? (
-                      <button
-                        type="button"
-                        className="w-full border-t border-slate-100 py-2 text-center text-xs text-slate-500 transition hover:bg-slate-50 hover:text-slate-800"
-                        onClick={() =>
-                          setExpandedGroups((current) => {
-                            const next = new Set(current);
-                            next.add(group.key);
-                            return next;
-                          })
-                        }
-                      >
-                        展开本组其余 {hiddenCount} 条
-                      </button>
-                    ) : null}
                   </div>
                 </div>
               );
@@ -634,9 +617,9 @@ export function RecordsPage() {
               <button
                 type="button"
                 className="mx-auto block rounded-full border border-slate-200 bg-white/80 px-4 py-1.5 text-xs text-slate-600 transition hover:bg-white hover:text-slate-900"
-                onClick={() => setVisibleLimit((value) => value + 20)}
+                onClick={() => setVisibleLimit((value) => value + VISIBLE_STEP)}
               >
-                加载更多（还有 {remainingConversations} 条）
+                显示更多（还有 {remainingConversations} 条）
               </button>
             ) : null}
           </div>
