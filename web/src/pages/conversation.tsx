@@ -5,6 +5,7 @@ import { CallStage, type CaptionEntry } from "../components/call-stage";
 import { ChatText } from "../components/chat-text";
 import { UserAvatar } from "../components/user-avatar";
 import { VoiceBars } from "../components/voice-bars";
+import { Button } from "../components/ui";
 import { cn } from "../lib/cn";
 import {
   api,
@@ -124,6 +125,9 @@ export function ConversationPage() {
   const [streamText, setStreamText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [user, setUser] = useState<CurrentUser | null>(null);
+  const [exitOpen, setExitOpen] = useState(false);
+  const [evaluating, setEvaluating] = useState(false);
+  const [evaluateError, setEvaluateError] = useState<string | null>(null);
 
   const [voices, setVoices] = useState<Voice[]>([]);
   const [voice, setVoice] = useState(() => localStorage.getItem("yaya.voice") ?? "vivian");
@@ -241,11 +245,11 @@ export function ConversationPage() {
   useEffect(() => {
     if (!callMode) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") endCall();
+      if (event.key === "Escape" && !evaluating) setExitOpen((open) => !open);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [callMode]);
+  }, [callMode, evaluating]);
 
   const onDelta = useCallback((delta: string) => {
     streamRef.current += delta;
@@ -638,6 +642,49 @@ export function ConversationPage() {
     setSheetOpen(false);
   }
 
+  function requestExit() {
+    if (evaluating) return;
+    setEvaluateError(null);
+    setExitOpen(true);
+  }
+
+  function continueConversation() {
+    if (evaluating) return;
+    setEvaluateError(null);
+    setExitOpen(false);
+  }
+
+  function exitWithoutEvaluation() {
+    if (evaluating) return;
+    setEvaluateError(null);
+    setExitOpen(false);
+    if (callMode) endCall();
+    else goBack();
+  }
+
+  async function evaluateAndExit() {
+    if (evaluating || !detail) return;
+    const stackId = detail.conversation.tech_stack_id;
+    setEvaluating(true);
+    setEvaluateError(null);
+    abortRef.current?.abort();
+    playerRef.current?.stop();
+    listenerRef.current?.stop();
+    setMicOn(false);
+    setLiveText("");
+    setRecorderState("idle");
+    try {
+      const result = await api.createEvaluation(stackId);
+      setExitOpen(false);
+      if (callMode) endCall();
+      navigate(`/stacks/${stackId}`, { state: { evaluation: result }, replace: true });
+    } catch (exc) {
+      setEvaluateError(exc instanceof Error ? exc.message : "评估失败，请稍后再试");
+    } finally {
+      setEvaluating(false);
+    }
+  }
+
   function toggleCamera() {
     if (cameraOn) {
       cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
@@ -849,8 +896,64 @@ export function ConversationPage() {
     </>
   );
 
+  const exitDialog = exitOpen ? (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="exit-conversation-title"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 p-4"
+      onClick={() => continueConversation()}
+    >
+      <div
+        className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="flex items-start gap-3">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-sky-50 text-sky-600 ring-1 ring-sky-100">
+            <Sparkles className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <h2 id="exit-conversation-title" className="text-base font-semibold">
+              结束这次对话？
+            </h2>
+            <p className="mt-1 text-sm leading-relaxed text-slate-500">
+              对话内容会自动保存。可以让猫猫老师根据这次的学习和答题情况，评估你的学习成果。
+            </p>
+          </div>
+        </div>
+        {evaluateError ? <p className="mt-3 text-sm text-rose-600">{evaluateError}</p> : null}
+        <div className="mt-5 flex flex-col gap-2">
+          <Button
+            size="sm"
+            disabled={evaluating || !detail}
+            onClick={() => void evaluateAndExit()}
+          >
+            {evaluating ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Sparkles className="h-4 w-4" />
+            )}
+            {evaluating ? "正在评估本次学习成果…" : "评估本次学习成果并保存对话"}
+          </Button>
+          <Button variant="secondary" size="sm" disabled={evaluating} onClick={continueConversation}>
+            继续对话
+          </Button>
+          <button
+            type="button"
+            disabled={evaluating}
+            className="text-xs text-slate-400 transition hover:text-slate-700 disabled:opacity-50"
+            onClick={exitWithoutEvaluation}
+          >
+            不评估，直接结束
+          </button>
+        </div>
+      </div>
+    </div>
+  ) : null;
+
   if (callMode) {
     return (
+      <>
       <div className="liquid-glass-scene fixed inset-0 z-50 flex h-[100dvh] overflow-hidden">
         {panelOpen ? (
           <aside className="glass-panel m-3 mr-0 hidden w-[400px] shrink-0 flex-col overflow-hidden rounded-3xl lg:flex">
@@ -901,7 +1004,7 @@ export function ConversationPage() {
               speechEnabledRef.current = false;
               playerRef.current?.stop();
             }}
-            onExit={endCall}
+            onExit={requestExit}
           />
           <div className="shrink-0 rounded-t-2xl bg-slate-50 shadow-[0_-10px_30px_rgba(0,0,0,0.35)] lg:hidden">
           <button
@@ -935,6 +1038,8 @@ export function ConversationPage() {
           </div>
         </div>
       </div>
+      {exitDialog}
+      </>
     );
   }
 
@@ -960,7 +1065,7 @@ export function ConversationPage() {
           aria-label="返回上一级"
           title="返回上一级"
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/80 text-slate-500 ring-1 ring-slate-200 transition hover:bg-white hover:text-slate-900"
-          onClick={goBack}
+          onClick={requestExit}
         >
           <ArrowLeft className="h-4 w-4" />
         </button>
@@ -976,6 +1081,7 @@ export function ConversationPage() {
         {error ? <p className="mb-2 text-sm text-rose-600">{error}</p> : null}
         {composer}
       </div>
+      {exitDialog}
     </div>
   );
 }

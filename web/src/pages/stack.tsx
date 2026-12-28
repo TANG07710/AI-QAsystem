@@ -11,7 +11,6 @@ import {
   Plus,
   RefreshCw,
   Scissors,
-  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -250,9 +249,10 @@ export function StackPage() {
   const [progress, setProgress] = useState<StackProgress | null>(null);
   const [drafts, setDrafts] = useState<Record<number, ChapterEdit[]>>({});
   const [url, setUrl] = useState("");
-  const [evaluation, setEvaluation] = useState<Evaluation | null>(null);
+  const [evaluation] = useState<Evaluation | null>(
+    () => (location.state as { evaluation?: Evaluation } | null)?.evaluation ?? null,
+  );
   const [evaluations, setEvaluations] = useState<Evaluation[]>([]);
-  const [evaluating, setEvaluating] = useState<number | "stack" | null>(null);
   const [jobTypes, setJobTypes] = useState<JobType[]>([]);
   const [jobTypeChoices, setJobTypeChoices] = useState<JobTypeCard[]>([]);
   const [joinOpen, setJoinOpen] = useState(false);
@@ -461,18 +461,6 @@ export function StackPage() {
     }
   }
 
-  async function evaluate(chapterId?: number) {
-    setEvaluating(chapterId ?? "stack");
-    try {
-      setEvaluation(await api.createEvaluation(id, chapterId));
-      setError(null);
-    } catch (exc) {
-      setError(exc instanceof Error ? exc.message : "评估失败");
-    } finally {
-      setEvaluating(null);
-    }
-  }
-
   const chapterTitles = Object.fromEntries(
     (progress?.chapters ?? []).map((chapter) => [chapter.id, chapter.title]),
   );
@@ -484,7 +472,7 @@ export function StackPage() {
         返回技术栈库
       </Link>
 
-      <header className="flex items-center justify-between">
+      <header className="flex items-center">
         <div className="flex items-center gap-3">
           {stack ? (
             <div className="flex shrink-0 flex-col items-center gap-1">
@@ -525,20 +513,6 @@ export function StackPage() {
               </p>
             ) : null}
           </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="secondary"
-            onClick={() => void evaluate()}
-            disabled={!progress?.total_chapters || evaluating !== null}
-          >
-            {evaluating === "stack" ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Sparkles className="h-4 w-4" />
-            )}
-            评估一下
-          </Button>
         </div>
       </header>
 
@@ -724,19 +698,6 @@ export function StackPage() {
                     </option>
                   ))}
                 </select>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={evaluating !== null}
-                  onClick={() => void evaluate(chapter.id)}
-                >
-                  {evaluating === chapter.id ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Sparkles className="h-3.5 w-3.5" />
-                  )}
-                  评估本章
-                </Button>
               </div>
             ))}
           </Card>
