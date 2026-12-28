@@ -37,7 +37,7 @@ from app.services.prompts import (
     build_messages,
     document_block,
 )
-from app.services.progress import open_chapter_ids, record_shown_chunks
+from app.services.progress import confirmed_chapters, open_chapter_ids, record_shown_chunks
 from app.services.retriever import Retriever, ScoredChunk
 
 # 2026-12-11 两次实测：提示词禁止后仍会出「以下哪项描述是正确的？」这种没有选项的选择题，
@@ -565,7 +565,7 @@ def chat_messages(
     content: str,
     user_id: int,
     retriever: Retriever,
-) -> list[dict]:
+) -> tuple[list[dict], list[ScoredChunk]]:
     history = recent_history(session, conversation.id)
     summary = ensure_summary(session, conversation)
     context = " ".join([*(item["content"] for item in history[-2:]), content])[-400:]
@@ -574,6 +574,155 @@ def chat_messages(
         question=content,
         quiz_hint=chat_quiz_hint(history, content),
     )
-    return build_messages(
+    messages = build_messages(
         document_block(chunks), task, history, summary, system=CHAT_SYSTEM_PROMPT
     )
+    return messages, chunks
+
+
+QUIZ_STEM_MAX = 400
+QUIZ_COMMENT_MAX = 800
+QUIZ_WRONG = re.compile(
+    r"答得不对|答错了|回答错误|回答得不对|没答对|没有答对|不对|不正确|没答上来|答不上来|答不出来"
+)
+QUIZ_PARTIAL = re.compile(
+    r"答对了一半|答对一半|部分正确|部分对了|有些对|不完整|不够完整|不全面|不够准确|不太准确|漏了|漏掉|没提到"
+)
+QUIZ_CORRECT = re.compile(r"答对了|答对|完全正确|基本正确|回答正确|说得对|答得不错|没问题")
+QUIZ_UNSURE = re.compile(r"不知道|不清楚|不会|忘了|不懂|没学过|没看过|没印象|不确定")
+
+
+def extract_quiz_stem(content: str) -> str:
+    index = content.find(QUIZ_MARKER)
+    if index < 0:
+        return ""
+    stem = content[index + len(QUIZ_MARKER) :].strip().lstrip("：: \n\t")
+    return stem[:QUIZ_STEM_MAX]
+
+
+def quiz_chapter_id(
+    session: Session,
+    conversation: Conversation,
+    text: str,
+    chunks: list[ScoredChunk] | None = None,
+) -> int | None:
+    if chunks:
+        counts = Counter(chunk.chapter_id for chunk in chunks if chunk.chapter_id is not None)
+        if counts:
+            return counts.most_common(1)[0][0]
+    chapters = confirmed_chapters(session, conversation.tech_stack_id)
+    if not chapters:
+        return None
+    if len(chapters) == 1:
+        return chapters[0].id
+    haystack = text.lower()
+    best_id, best_score = None, 0
+    for chapter in chapters:
+        title = chapter.title.lower()
+        score = sum(
+            2
+            for word in set(re.findall(r"[a-z][a-z0-9_+#.]{1,}", title))
+            if word in haystack
+        )
+        chinese = re.sub(r"[^\u4e00-\u9fff]", "", title)
+        score += sum(
+            1 for i in range(len(chinese) - 1) if chinese[i : i + 2] in haystack
+        )
+        if score > best_score:
+            best_score, best_id = score, chapter.id
+    if best_id is not None:
+        return best_id
+    valid = {chapter.id for chapter in chapters}
+    for chapter_id in conversation.scope_chapter_ids or []:
+        if chapter_id in valid:
+            return chapter_id
+    return chapters[0].id
+
+
+def chat_answer_verdict(answer: str, feedback: str) -> tuple[str, str]:
+    text = feedback.strip()
+    if QUIZ_WRONG.search(text):
+        verdict = "有误"
+    elif QUIZ_PARTIAL.search(text):
+        verdict = "部分正确"
+    elif QUIZ_CORRECT.search(text):
+        verdict = "基本正确"
+    elif QUIZ_UNSURE.search(answer.strip()):
+        verdict = "有误"
+    elif len(answer.strip()) < SHORT_ANSWER_CHARS:
+        verdict = "有误"
+    else:
+        verdict = "部分正确"
+    return verdict, text[:QUIZ_COMMENT_MAX]
+
+
+def sync_conversation_quizzes(
+    session: Session,
+    conversation: Conversation,
+    chunks: list[ScoredChunk] | None = None,
+) -> None:
+    """把聊天里以【小测】出的题和最近一次作答同步成题目/作答记录，供评估统计。"""
+    messages = (
+        session.query(Message)
+        .filter(Message.conversation_id == conversation.id, Message.kind == "text")
+        .order_by(Message.id)
+        .all()
+    )
+    changed = False
+    for index, message in enumerate(messages):
+        if message.role != "assistant" or QUIZ_MARKER not in message.content:
+            continue
+        question = session.get(Question, message.question_id) if message.question_id else None
+        newest = index == len(messages) - 1
+        if question is None:
+            stem = extract_quiz_stem(message.content)
+            if not stem:
+                continue
+            question = Question(
+                conversation_id=conversation.id,
+                chapter_id=quiz_chapter_id(
+                    session, conversation, message.content, chunks if newest else None
+                ),
+                stem=stem,
+                points=[],
+                difficulty="小测",
+                chunk_ids=[chunk.chunk_id for chunk in chunks] if chunks and newest else [],
+            )
+            session.add(question)
+            session.flush()
+            message.question_id = question.id
+            changed = True
+        if index + 1 >= len(messages) or messages[index + 1].role != "user":
+            continue
+        answer_message = messages[index + 1]
+        if answer_message.question_id is None:
+            answer_message.question_id = question.id
+            changed = True
+        feedback = ""
+        if index + 2 < len(messages) and messages[index + 2].role == "assistant":
+            feedback = messages[index + 2].content
+        verdict, comment = chat_answer_verdict(answer_message.content, feedback)
+        answer = (
+            session.query(Answer)
+            .filter(Answer.question_id == question.id, Answer.content != "")
+            .order_by(Answer.id)
+            .first()
+        )
+        if answer is None:
+            session.add(
+                Answer(
+                    question_id=question.id,
+                    content=answer_message.content,
+                    verdict=verdict,
+                    comment=comment,
+                    reference_answer=None,
+                    citations=[],
+                )
+            )
+            changed = True
+        elif feedback and (answer.verdict != verdict or answer.comment != comment):
+            answer.verdict = verdict
+            answer.comment = comment
+            changed = True
+    if changed:
+        session.flush()

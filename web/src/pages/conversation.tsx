@@ -872,6 +872,15 @@ export function ConversationPage() {
     </>
   );
 
+  let quizAnswered = 0;
+  let quizPending = false;
+  textMessages.forEach((message, index) => {
+    if (message.role !== "assistant" || !message.content.includes("【小测】")) return;
+    const next = textMessages[index + 1];
+    if (next && next.role === "user") quizAnswered += 1;
+    else quizPending = true;
+  });
+
   const reviewMessages = textMessages;
   const reviewLog = (
     <>
@@ -921,6 +930,13 @@ export function ConversationPage() {
             </p>
           </div>
         </div>
+        {!evaluateError && (quizAnswered === 0 || quizPending) ? (
+          <p className="mt-3 text-xs leading-relaxed text-slate-500">
+            {quizPending
+              ? "还有一道小测没回答，建议先作答再评估；也可以直接评估。"
+              : "建议先回答一道小测再评估，结果会更准确；也可以直接评估。"}
+          </p>
+        ) : null}
         {evaluateError ? <p className="mt-3 text-sm text-rose-600">{evaluateError}</p> : null}
         <div className="mt-5 flex flex-col gap-2">
           <Button

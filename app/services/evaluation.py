@@ -3,16 +3,16 @@ from collections.abc import Iterator
 
 from sqlalchemy.orm import Session
 
-from app.models import Chapter, Evaluation, Question
+from app.models import Chapter, Conversation, Evaluation, Question
 from app.schemas import evaluation_label
 from app.services import llm
 from app.services.progress import chapter_statuses, confirmed_chapters, first_answers
 from app.services.prompts import EVALUATION_TASK, build_messages
-from app.services.qa import log_usage
+from app.services.qa import log_usage, sync_conversation_quizzes
 
-MIN_ANSWERS = {"tech_stack": 3, "chapter": 1}
 MAX_WEAK_QUESTIONS = 5
 UNLOCK_DEPTH = {0: 1.0, 1: 0.75, 2: 0.5, 3: 0.25}
+CHAT_DEPTH = {"基本正确": 1.0, "部分正确": 0.5, "有误": 0.25}
 VERDICT_ORDER = {"有误": 0, "部分正确": 1}
 
 
@@ -30,6 +30,12 @@ def collect_stats(session: Session, tech_stack_id: int, chapter_id: int | None =
         if chapter_ids
         else {}
     )
+
+    def answer_depth(answer, question) -> float:
+        # 聊天小测没有提示解锁层级，按作答结论估算理解深度。
+        if question.difficulty == "小测":
+            return CHAT_DEPTH.get(answer.verdict, 0.5)
+        return UNLOCK_DEPTH.get(answer.unlock_level, 0.25)
 
     statuses = chapter_statuses(session, chapters)
     per_chapter = []
@@ -55,7 +61,9 @@ def collect_stats(session: Session, tech_stack_id: int, chapter_id: int | None =
                 "accuracy": (chapter_correct + 0.5 * chapter_partial) / chapter_answered
                 if chapter_answered
                 else 0.0,
-                "depth": sum(UNLOCK_DEPTH.get(item.unlock_level, 0.25) for item in chapter_answers)
+                "depth": sum(
+                    answer_depth(item, questions[item.question_id]) for item in chapter_answers
+                )
                 / chapter_answered
                 if chapter_answered
                 else 0.0,
@@ -92,9 +100,13 @@ def collect_stats(session: Session, tech_stack_id: int, chapter_id: int | None =
         )
     weak.sort(key=lambda item: VERDICT_ORDER.get(item["verdict"], 2))
 
+    structured_answers = [
+        answer for answer in answers if questions[answer.question_id].difficulty != "小测"
+    ]
     return {
         "scope": "chapter" if chapter_id is not None else "tech_stack",
         "answered": answered,
+        "structured": len(structured_answers),
         "correct": correct,
         "partial": partial,
         "wrong": wrong,
@@ -103,7 +115,11 @@ def collect_stats(session: Session, tech_stack_id: int, chapter_id: int | None =
         "coverage": round(weighted("cover"), 4),
         "accuracy": round(weighted("accuracy"), 4),
         "depth": round(weighted("depth"), 4),
-        "avg_unlock": round(sum(a.unlock_level for a in answers) / answered, 2) if answered else 0.0,
+        "avg_unlock": round(
+            sum(a.unlock_level for a in structured_answers) / len(structured_answers), 2
+        )
+        if structured_answers
+        else 0.0,
         "chapters": per_chapter,
         "weak": weak[:MAX_WEAK_QUESTIONS],
     }
@@ -136,6 +152,14 @@ def _evidence_document(stats: dict) -> str:
 def build_dimensions(stats: dict, expression: dict | None) -> list[dict]:
     expression_score = int(expression.get("score", 0)) if expression else 0
     expression_note = expression.get("note", "") if expression else ""
+    if not stats["answered"]:
+        depth_note = "还没有作答记录"
+    elif not stats["structured"]:
+        depth_note = f"根据 {stats['answered']} 题作答正确度估算"
+    elif stats["structured"] == stats["answered"]:
+        depth_note = f"平均解锁到第 {stats['avg_unlock']} 级，未解锁计满分"
+    else:
+        depth_note = "结合提示解锁与作答正确度"
     return [
         {
             "key": "coverage",
@@ -149,7 +173,7 @@ def build_dimensions(stats: dict, expression: dict | None) -> list[dict]:
             "name": "理解深度",
             "weight": 30,
             "score": round(stats["depth"] * 100),
-            "note": f"平均解锁到第 {stats['avg_unlock']} 级，未解锁计满分",
+            "note": depth_note,
         },
         {
             "key": "accuracy",
@@ -168,15 +192,22 @@ def build_dimensions(stats: dict, expression: dict | None) -> list[dict]:
     ]
 
 
+def sync_stack_quizzes(session: Session, user_id: int, tech_stack_id: int) -> None:
+    conversations = (
+        session.query(Conversation)
+        .filter(Conversation.user_id == user_id, Conversation.tech_stack_id == tech_stack_id)
+        .all()
+    )
+    for conversation in conversations:
+        sync_conversation_quizzes(session, conversation)
+    session.commit()
+
+
 def evaluate_events(
     session: Session, user_id: int, tech_stack_id: int, chapter_id: int | None = None
 ) -> Iterator[dict]:
+    sync_stack_quizzes(session, user_id, tech_stack_id)
     stats = collect_stats(session, tech_stack_id, chapter_id)
-    need = MIN_ANSWERS[stats["scope"]]
-    if stats["answered"] < need:
-        raise ValueError(
-            f"再多聊几题再评估（当前已作答 {stats['answered']} 题，至少需要 {need} 题）"
-        )
     messages = build_messages(_evidence_document(stats), EVALUATION_TASK)
     data, usage = None, None
     for event in llm.stream_json(messages, max_tokens=600, required=("expression", "advice")):

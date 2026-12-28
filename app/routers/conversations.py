@@ -376,7 +376,7 @@ def chat_message(
     if conversation.status == "scoping":
         conversation.status = "practicing"
     # 先取历史再落库本轮消息，否则本轮内容会同时出现在历史和任务指令里。
-    messages = qa.chat_messages(session, conversation, payload.content, user.id, _retriever())
+    messages, chunks = qa.chat_messages(session, conversation, payload.content, user.id, _retriever())
     session.add(
         Message(conversation_id=conversation.id, role="user", kind="text", content=payload.content)
     )
@@ -401,7 +401,11 @@ def chat_message(
                     content="".join(parts),
                 )
             )
+            stream_session.flush()
             qa.log_usage(stream_session, user_id, "chat", usage)
+            target = stream_session.get(Conversation, conversation_id)
+            if target is not None:
+                qa.sync_conversation_quizzes(stream_session, target, chunks)
             stream_session.commit()
         yield {"done": True}
 
