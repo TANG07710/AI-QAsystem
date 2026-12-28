@@ -256,9 +256,13 @@ export function StackPage() {
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [materialDrawerOpen, setMaterialDrawerOpen] = useState(false);
   const [materialSelecting, setMaterialSelecting] = useState(false);
   const [selectedMaterials, setSelectedMaterials] = useState<Set<number>>(new Set());
-  const [pendingDelete, setPendingDelete] = useState<number[] | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<{
+    kind: "selected" | "all";
+    ids: number[];
+  } | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
@@ -357,6 +361,12 @@ export function StackPage() {
     setMaterialSelecting(false);
   }
 
+  function closeMaterialDrawer() {
+    if (deleting) return;
+    setMaterialDrawerOpen(false);
+    exitMaterialSelection();
+  }
+
   function toggleMaterialChecked(materialId: number) {
     setSelectedMaterials((current) => {
       const next = new Set(current);
@@ -371,12 +381,12 @@ export function StackPage() {
     setDeleting(true);
     setDeleteError(null);
     try {
-      for (const materialId of pendingDelete) await api.deleteMaterial(materialId);
-      const removed = new Set(pendingDelete);
+      for (const materialId of pendingDelete.ids) await api.deleteMaterial(materialId);
+      const removed = new Set(pendingDelete.ids);
       setMaterials((items) => items.filter((item) => !removed.has(item.id)));
       setDrafts((current) => {
         const next = { ...current };
-        for (const materialId of pendingDelete) delete next[materialId];
+        for (const materialId of pendingDelete.ids) delete next[materialId];
         return next;
       });
       setPendingDelete(null);
@@ -451,6 +461,80 @@ export function StackPage() {
   const chapterTitles = Object.fromEntries(
     (progress?.chapters ?? []).map((chapter) => [chapter.id, chapter.title]),
   );
+  const transientMaterials = materials.filter(
+    (material) => material.status !== "ready" && material.status !== "invalid",
+  );
+  const managedMaterials = materials.filter(
+    (material) => material.status === "ready" || material.status === "invalid",
+  );
+  const selectedMaterialIds = managedMaterials
+    .filter((material) => selectedMaterials.has(material.id))
+    .map((material) => material.id);
+  const selectedMaterialCount = selectedMaterialIds.length;
+  const allMaterialsSelected =
+    managedMaterials.length > 0 && selectedMaterialCount === managedMaterials.length;
+
+  function toggleSelectAllMaterials() {
+    if (allMaterialsSelected) setSelectedMaterials(new Set());
+    else setSelectedMaterials(new Set(managedMaterials.map((material) => material.id)));
+  }
+
+  function renderMaterialCard(material: Material, selectable = false) {
+    const fallback = { label: material.status, tone: "neutral" as const };
+    const status = MATERIAL_STATUS[material.status] ?? fallback;
+    const draft = drafts[material.id];
+    const selecting = selectable && materialSelecting;
+    const checked = selectable && selectedMaterials.has(material.id);
+    return (
+      <Card
+        key={material.id}
+        className={cn("space-y-3", checked ? "ring-2 ring-slate-900/10" : undefined)}
+      >
+        <div className="flex items-center gap-3">
+          {selecting ? (
+            <input
+              type="checkbox"
+              checked={checked}
+              aria-label={`选择资料：${material.title}`}
+              className="h-4 w-4 shrink-0 cursor-pointer accent-slate-900"
+              onChange={() => toggleMaterialChecked(material.id)}
+            />
+          ) : null}
+          <span className="flex-1 truncate text-sm font-medium">{material.title}</span>
+          <Badge tone={status.tone}>{status.label}</Badge>
+          {selecting ? null : (
+            <>
+              {material.status === "failed" ? (
+                <Button size="sm" variant="ghost" onClick={() => void load()}>
+                  <RefreshCw className="h-3.5 w-3.5" />
+                </Button>
+              ) : null}
+              {material.status === "ready" || material.status === "invalid" ? (
+                <Button size="sm" variant="ghost" onClick={() => void toggleMaterial(material)}>
+                  {material.status === "invalid" ? "恢复" : "标记失效"}
+                </Button>
+              ) : null}
+            </>
+          )}
+        </div>
+        {material.error ? <p className="text-sm text-rose-600">{material.error}</p> : null}
+        {material.analysis ? <AnalysisPanel analysis={material.analysis} /> : null}
+
+        {draft ? (
+          <div className="space-y-2 rounded-lg bg-slate-50 p-3">
+            <ChapterEditor
+              materialId={material.id}
+              chapters={draft}
+              onChange={(next) => setDrafts((current) => ({ ...current, [material.id]: next }))}
+            />
+            <Button size="sm" onClick={() => void confirmChapters(material.id)}>
+              确认并建立索引
+            </Button>
+          </div>
+        ) : null}
+      </Card>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -506,8 +590,8 @@ export function StackPage() {
       {progress && progress.total_chapters > 0 ? <Progress value={progress.progress} /> : null}
       {error ? <p className="text-sm text-rose-600">{error}</p> : null}
 
-      <Card className="flex flex-wrap items-center gap-2 py-3">
-        <span className="text-xs font-medium text-slate-500">所属工种</span>
+      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+        <span className="font-medium">所属工种</span>
         {jobTypes.length === 0 ? null : (
           jobTypes.map((jobType) => (
             <span
@@ -537,35 +621,40 @@ export function StackPage() {
             去学习方向新建工种
           </Link>
         )}
-      </Card>
+      </div>
+
+      <section className="space-y-3">
+        <h2 className="text-base font-semibold">章节与进度</h2>
+        {progress && progress.chapters.length > 0 ? (
+          <Card className="divide-y divide-slate-100 p-0">
+            {progress.chapters.map((chapter) => (
+              <div
+                key={chapter.id}
+                id={`chapter-${chapter.id}`}
+                className="flex items-center gap-3 px-5 py-3"
+              >
+                <span className="w-6 text-sm text-slate-400">{chapter.order_index + 1}</span>
+                <span className="flex-1 text-sm font-medium">{chapter.title}</span>
+                <span className="text-xs text-slate-500">
+                  答对 {chapter.correct} / {chapter.threshold} 题
+                </span>
+                <Badge tone={CHAPTER_TONES[chapter.status] ?? "neutral"}>{chapter.status}</Badge>
+              </div>
+            ))}
+          </Card>
+        ) : (
+          <EmptyState title="还没有章节" />
+        )}
+      </section>
 
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-base font-semibold">资料</h2>
-          {materials.length === 0 ? null : materialSelecting ? (
-            <div className="flex items-center gap-2">
-              {selectedMaterials.size > 0 ? (
-                <Button
-                  variant="danger"
-                  size="sm"
-                  onClick={() => {
-                    setDeleteError(null);
-                    setPendingDelete([...selectedMaterials]);
-                  }}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  删除所选（{selectedMaterials.size}）
-                </Button>
-              ) : null}
-              <Button variant="secondary" size="sm" onClick={exitMaterialSelection}>
-                完成
-              </Button>
-            </div>
-          ) : (
-            <Button variant="secondary" size="sm" onClick={() => setMaterialSelecting(true)}>
-              选择
+          <h2 className="text-base font-semibold">添加资料</h2>
+          {managedMaterials.length > 0 ? (
+            <Button variant="secondary" size="sm" onClick={() => setMaterialDrawerOpen(true)}>
+              管理资料（{managedMaterials.length}）
             </Button>
-          )}
+          ) : null}
         </div>
         <Card className="flex flex-wrap items-center gap-3">
           <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 transition hover:bg-slate-50">
@@ -595,91 +684,7 @@ export function StackPage() {
             </Button>
           </div>
         </Card>
-
-        {materials.length === 0 ? (
-          <EmptyState title="还没有资料" />
-        ) : (
-          materials.map((material) => {
-            const status = MATERIAL_STATUS[material.status] ?? { label: material.status, tone: "neutral" };
-            const draft = drafts[material.id];
-            const checked = selectedMaterials.has(material.id);
-            return (
-              <Card
-                key={material.id}
-                className={cn("space-y-3", checked ? "ring-2 ring-slate-900/10" : undefined)}
-              >
-                <div className="flex items-center gap-3">
-                  {materialSelecting ? (
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      aria-label={`选择资料：${material.title}`}
-                      className="h-4 w-4 shrink-0 cursor-pointer accent-slate-900"
-                      onChange={() => toggleMaterialChecked(material.id)}
-                    />
-                  ) : null}
-                  <span className="flex-1 truncate text-sm font-medium">{material.title}</span>
-                  <Badge tone={status.tone}>{status.label}</Badge>
-                  {materialSelecting ? null : (
-                    <>
-                      {material.status === "failed" ? (
-                        <Button size="sm" variant="ghost" onClick={() => void load()}>
-                          <RefreshCw className="h-3.5 w-3.5" />
-                        </Button>
-                      ) : null}
-                      {material.status === "ready" || material.status === "invalid" ? (
-                        <Button size="sm" variant="ghost" onClick={() => void toggleMaterial(material)}>
-                          {material.status === "invalid" ? "恢复" : "标记失效"}
-                        </Button>
-                      ) : null}
-                    </>
-                  )}
-                </div>
-                {material.error ? <p className="text-sm text-rose-600">{material.error}</p> : null}
-                {material.analysis ? <AnalysisPanel analysis={material.analysis} /> : null}
-
-                {draft ? (
-                  <div className="space-y-2 rounded-lg bg-slate-50 p-3">
-                    <ChapterEditor
-                      materialId={material.id}
-                      chapters={draft}
-                      onChange={(next) =>
-                        setDrafts((current) => ({ ...current, [material.id]: next }))
-                      }
-                    />
-                    <Button size="sm" onClick={() => void confirmChapters(material.id)}>
-                      确认并建立索引
-                    </Button>
-                  </div>
-                ) : null}
-              </Card>
-            );
-          })
-        )}
-      </section>
-
-      <section className="space-y-3">
-        <h2 className="text-base font-semibold">章节与进度</h2>
-        {progress && progress.chapters.length > 0 ? (
-          <Card className="divide-y divide-slate-100 p-0">
-            {progress.chapters.map((chapter) => (
-              <div
-                key={chapter.id}
-                id={`chapter-${chapter.id}`}
-                className="flex items-center gap-3 px-5 py-3"
-              >
-                <span className="w-6 text-sm text-slate-400">{chapter.order_index + 1}</span>
-                <span className="flex-1 text-sm font-medium">{chapter.title}</span>
-                <span className="text-xs text-slate-500">
-                  答对 {chapter.correct} / {chapter.threshold} 题
-                </span>
-                <Badge tone={CHAPTER_TONES[chapter.status] ?? "neutral"}>{chapter.status}</Badge>
-              </div>
-            ))}
-          </Card>
-        ) : (
-          <EmptyState title="还没有章节" />
-        )}
+        {transientMaterials.map((material) => renderMaterialCard(material))}
       </section>
 
       {evaluation ? (
@@ -709,6 +714,91 @@ export function StackPage() {
             ))}
           </div>
         </details>
+      ) : null}
+
+      {materialDrawerOpen ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="material-drawer-title"
+          className="fixed inset-0 z-40 flex justify-end bg-slate-900/40"
+          onClick={closeMaterialDrawer}
+        >
+          <div
+            className="flex h-full w-full max-w-xl flex-col bg-slate-50 shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-4">
+              <h2 id="material-drawer-title" className="text-base font-semibold">
+                资料管理（{managedMaterials.length}）
+              </h2>
+              <button
+                type="button"
+                className="rounded-full p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600 disabled:opacity-50"
+                aria-label="关闭"
+                disabled={deleting}
+                onClick={closeMaterialDrawer}
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            {managedMaterials.length > 0 ? (
+              <div className="flex flex-wrap items-center justify-end gap-2 border-b border-slate-200 bg-white px-5 py-3">
+                {materialSelecting ? (
+                  <>
+                    <Button variant="secondary" size="sm" onClick={toggleSelectAllMaterials}>
+                      {allMaterialsSelected
+                        ? "取消全选"
+                        : `全选（${managedMaterials.length}）`}
+                    </Button>
+                    {selectedMaterialCount > 0 ? (
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        onClick={() => {
+                          setDeleteError(null);
+                          setPendingDelete({ kind: "selected", ids: selectedMaterialIds });
+                        }}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        删除所选（{selectedMaterialCount}）
+                      </Button>
+                    ) : null}
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="text-rose-600 hover:border-rose-200 hover:bg-rose-50"
+                      onClick={() => {
+                        setDeleteError(null);
+                        setPendingDelete({
+                          kind: "all",
+                          ids: managedMaterials.map((material) => material.id),
+                        });
+                      }}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      清空全部
+                    </Button>
+                    <Button variant="secondary" size="sm" onClick={exitMaterialSelection}>
+                      完成
+                    </Button>
+                  </>
+                ) : (
+                  <Button variant="secondary" size="sm" onClick={() => setMaterialSelecting(true)}>
+                    选择
+                  </Button>
+                )}
+              </div>
+            ) : null}
+            <div className="flex-1 space-y-3 overflow-y-auto p-4 sm:p-5">
+              {managedMaterials.length === 0 ? (
+                <EmptyState title="还没有资料" />
+              ) : (
+                managedMaterials.map((material) => renderMaterialCard(material, true))
+              )}
+            </div>
+          </div>
+        </div>
       ) : null}
 
       {joinOpen ? (
@@ -812,7 +902,9 @@ export function StackPage() {
               </span>
               <div className="min-w-0">
                 <h2 id="delete-material-title" className="text-base font-semibold">
-                  删除选中的 {pendingDelete.length} 份资料？
+                  {pendingDelete.kind === "all"
+                    ? "清空全部资料？"
+                    : `删除选中的 ${pendingDelete.ids.length} 份资料？`}
                 </h2>
                 <p className="mt-1 text-sm leading-relaxed text-slate-500">
                   资料的章节、检索索引和原始文件会一并删除，且无法恢复。
@@ -831,7 +923,7 @@ export function StackPage() {
               </Button>
               <Button variant="danger" size="sm" disabled={deleting} onClick={() => void confirmDeleteMaterials()}>
                 {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-                删除
+                {pendingDelete.kind === "all" ? "清空" : "删除"}
               </Button>
             </div>
           </div>
