@@ -112,6 +112,7 @@ export interface Conversation {
   tech_stack_id: number;
   title: string;
   pinned: boolean;
+  locked: boolean;
   status: string;
   scope_chapter_ids: number[] | null;
   preview?: string;
@@ -363,6 +364,14 @@ export const api = {
   getConversation: (id: number) => request<ConversationDetail>(`/api/conversations/${id}`),
   setConversationPinned: (id: number, pinned: boolean) =>
     request<Conversation>(`/api/conversations/${id}/pin`, json({ pinned })),
+  setConversationLocked: (id: number, locked: boolean) =>
+    request<Conversation>(`/api/conversations/${id}/lock`, json({ locked })),
+  renameConversation: (id: number, title: string) =>
+    request<Conversation>(`/api/conversations/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title }),
+    }),
   deleteConversation: (id: number) =>
     request<void>(`/api/conversations/${id}`, { method: "DELETE" }),
   deleteRecords: (conversationIds: number[], evaluationIds: number[]) =>

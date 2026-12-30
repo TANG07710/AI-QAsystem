@@ -23,8 +23,10 @@ from app.schemas import (
     AnswerOut,
     ConversationCreate,
     ConversationDetail,
+    ConversationLockRequest,
     ConversationOut,
     ConversationPinRequest,
+    ConversationRenameRequest,
     MessageCreate,
     MessageOut,
     QuestionCreate,
@@ -266,6 +268,38 @@ def set_conversation_pinned(
     return conversation
 
 
+@router.post("/conversations/{conversation_id}/lock", response_model=ConversationOut)
+def set_conversation_locked(
+    conversation_id: int,
+    payload: ConversationLockRequest,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+) -> Conversation:
+    conversation = _owned_conversation(session, user, conversation_id)
+    conversation.locked = payload.locked
+    session.commit()
+    return conversation
+
+
+@router.patch("/conversations/{conversation_id}", response_model=ConversationOut)
+def rename_conversation(
+    conversation_id: int,
+    payload: ConversationRenameRequest,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_db),
+) -> Conversation:
+    conversation = _owned_conversation(session, user, conversation_id)
+    if conversation.locked:
+        raise HTTPException(status_code=409, detail="对话已锁定，请先解锁")
+    title = " ".join(payload.title.split()).strip()
+    if not title:
+        raise HTTPException(status_code=422, detail="标题不能为空")
+    conversation.title = title
+    conversation.title_manual = True
+    session.commit()
+    return conversation
+
+
 @router.delete("/conversations/{conversation_id}", status_code=204)
 def delete_conversation(
     conversation_id: int,
@@ -273,6 +307,8 @@ def delete_conversation(
     session: Session = Depends(get_db),
 ) -> Response:
     conversation = _owned_conversation(session, user, conversation_id)
+    if conversation.locked:
+        raise HTTPException(status_code=409, detail="对话已锁定，请先解锁后再删除")
     _purge_conversation(session, conversation)
     session.commit()
     return Response(status_code=204)
@@ -294,6 +330,8 @@ def delete_records(
             )
             .all()
         )
+        if any(conversation.locked for conversation in conversations):
+            raise HTTPException(status_code=409, detail="选中的记录中有已锁定的对话，请先解锁后再删除")
         for conversation in conversations:
             _purge_conversation(session, conversation)
             deleted_conversations += 1

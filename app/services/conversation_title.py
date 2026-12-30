@@ -43,7 +43,7 @@ def _should_refresh(session: Session, conversation: Conversation) -> bool:
         )
         .count()
     )
-    if user_count == 0:
+    if user_count == 0 or conversation.title_manual or conversation.locked:
         return False
     if _generic_title(session, conversation):
         return True

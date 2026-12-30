@@ -153,6 +153,7 @@ class ConversationOut(BaseModel):
     tech_stack_id: int
     title: str
     pinned: bool = False
+    locked: bool = False
     status: str
     scope_chapter_ids: list[int] | None
     preview: str = ""
@@ -165,6 +166,14 @@ class ConversationOut(BaseModel):
 
 class ConversationPinRequest(BaseModel):
     pinned: bool
+
+
+class ConversationLockRequest(BaseModel):
+    locked: bool
+
+
+class ConversationRenameRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=120)
 
 
 class RecordDeleteRequest(BaseModel):
