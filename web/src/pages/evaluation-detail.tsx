@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Chip } from "../components/chip";
 import { EvaluationCard } from "../components/evaluation-card";
 import { EvaluationSolid, NavIconTile } from "../components/nav-icons";
@@ -111,6 +111,7 @@ export function EvaluationDetailPage() {
   const { evaluationId } = useParams();
   const id = Number(evaluationId);
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [evaluation, setEvaluation] = useState<Evaluation | null>(null);
   const [previous, setPrevious] = useState<Evaluation | undefined>(undefined);
   const [stack, setStack] = useState<TechStack | null>(null);
@@ -120,6 +121,11 @@ export function EvaluationDetailPage() {
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const queryStackId = Number(searchParams.get("stack"));
+  const backStackId =
+    evaluation?.tech_stack_id ??
+    (Number.isInteger(queryStackId) && queryStackId > 0 ? queryStackId : null);
+  const backTo = backStackId ? `/evaluations?stack=${backStackId}` : "/evaluations";
 
   useEffect(() => {
     let cancelled = false;
@@ -168,7 +174,7 @@ export function EvaluationDetailPage() {
     setDeleteError(null);
     try {
       await api.deleteEvaluation(evaluation.id);
-      navigate("/evaluations", { replace: true });
+      navigate(backTo, { replace: true });
     } catch (exc) {
       setDeleteError(exc instanceof Error ? exc.message : "删除失败");
     } finally {
@@ -183,7 +189,7 @@ export function EvaluationDetailPage() {
     <div className="mx-auto max-w-4xl space-y-6">
       <header className="flex items-center gap-3">
         <Link
-          to="/evaluations"
+          to={backTo}
           aria-label="返回学习评估"
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/90 bg-white/80 text-slate-500 transition hover:bg-white hover:text-slate-900"
         >

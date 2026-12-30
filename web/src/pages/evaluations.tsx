@@ -10,7 +10,7 @@ import {
 
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Chip } from "../components/chip";
 import { EvaluationSolid, NavIconTile } from "../components/nav-icons";
 import { TechIcon } from "../components/tech-icon";
@@ -44,6 +44,7 @@ const TREND_META: Record<Trend, { label: string; icon: LucideIcon; className: st
 };
 
 export function EvaluationsPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [groups, setGroups] = useState<EvaluationGroup[]>([]);
   const [activeStackId, setActiveStackId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -75,12 +76,14 @@ export function EvaluationsPage() {
         );
         if (cancelled) return;
         const next = loaded.filter((group): group is EvaluationGroup => group !== null);
+        const requestedId = Number(searchParams.get("stack"));
+        const requested = next.find((group) => group.stack.id === requestedId);
         const mostRecent = next.reduce<EvaluationGroup | null>((best, group) => {
           if (!best) return group;
           return group.items[0].created_at > best.items[0].created_at ? group : best;
         }, null);
         setGroups(next);
-        setActiveStackId(mostRecent?.stack.id ?? null);
+        setActiveStackId(requested?.stack.id ?? mostRecent?.stack.id ?? null);
         setError(null);
       } catch (exc) {
         if (!cancelled) setError(exc instanceof Error ? exc.message : "加载失败");
@@ -113,6 +116,7 @@ export function EvaluationsPage() {
   function switchStack(stackId: number) {
     if (stackId === activeGroup?.stack.id) return;
     setActiveStackId(stackId);
+    setSearchParams({ stack: String(stackId) }, { replace: true });
     setDeleteError(null);
     exitSelection();
   }
@@ -148,7 +152,13 @@ export function EvaluationsPage() {
       const stillActive =
         activeStackId !== null && nextGroups.some((group) => group.stack.id === activeStackId);
       setGroups(nextGroups);
-      if (!stillActive) setActiveStackId(nextGroups[0]?.stack.id ?? null);
+      if (!stillActive) {
+        const fallbackId = nextGroups[0]?.stack.id ?? null;
+        setActiveStackId(fallbackId);
+        if (fallbackId !== null) {
+          setSearchParams({ stack: String(fallbackId) }, { replace: true });
+        }
+      }
       exitSelection();
       setPendingDelete(null);
     } catch (exc) {
@@ -346,7 +356,7 @@ export function EvaluationsPage() {
                       </>
                     ) : (
                       <Link
-                        to={`/evaluations/${item.id}`}
+                        to={`/evaluations/${item.id}?stack=${activeGroup.stack.id}`}
                         className="flex min-w-0 flex-1 items-center gap-3"
                       >
                         {rowBody}
