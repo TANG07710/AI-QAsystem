@@ -682,7 +682,7 @@ export function ConversationPage() {
       const result = await api.createEvaluation(stackId);
       setExitOpen(false);
       if (callMode) endCall();
-      navigate(`/stacks/${stackId}`, { state: { evaluation: result }, replace: true });
+      navigate(`/evaluations/${result.id}?stack=${stackId}`, { replace: true });
     } catch (exc) {
       setEvaluateError(exc instanceof Error ? exc.message : "评估失败，请稍后再试");
     } finally {

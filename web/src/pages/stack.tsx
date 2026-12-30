@@ -15,8 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useLocation, useParams } from "react-router-dom";
-import { EvaluationCard } from "../components/evaluation-card";
+import { Link, useParams } from "react-router-dom";
 import { TechIcon } from "../components/tech-icon";
 import { Badge, Button, Card, EmptyState, Input, Progress } from "../components/ui";
 import { cn } from "../lib/cn";
@@ -25,7 +24,6 @@ import {
   type Block,
   type Chapter,
   type ChapterEdit,
-  type Evaluation,
   type JobType,
   type JobTypeCard,
   type Material,
@@ -240,7 +238,6 @@ function AnalysisPanel({ analysis }: { analysis: MaterialAnalysis }) {
 export function StackPage() {
   const { stackId } = useParams();
   const id = Number(stackId);
-  const location = useLocation();
   const fileInput = useRef<HTMLInputElement>(null);
   const iconInput = useRef<HTMLInputElement>(null);
 
@@ -249,9 +246,6 @@ export function StackPage() {
   const [progress, setProgress] = useState<StackProgress | null>(null);
   const [drafts, setDrafts] = useState<Record<number, ChapterEdit[]>>({});
   const [url, setUrl] = useState("");
-  const [evaluation] = useState<Evaluation | null>(
-    () => (location.state as { evaluation?: Evaluation } | null)?.evaluation ?? null,
-  );
   const [jobTypes, setJobTypes] = useState<JobType[]>([]);
   const [jobTypeChoices, setJobTypeChoices] = useState<JobTypeCard[]>([]);
   const [joinOpen, setJoinOpen] = useState(false);
@@ -678,8 +672,6 @@ export function StackPage() {
         </Card>
         {transientMaterials.map((material) => renderMaterialCard(material))}
       </section>
-
-      {evaluation ? <EvaluationCard evaluation={evaluation} /> : null}
 
       {materialDrawerOpen ? (
         <div
