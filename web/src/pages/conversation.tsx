@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { CallStage, type CaptionEntry } from "../components/call-stage";
 import { ChatText } from "../components/chat-text";
+import { QuizCard, splitQuiz } from "../components/quiz-card";
 import { UserAvatar } from "../components/user-avatar";
 import { VoiceBars } from "../components/voice-bars";
 import { Button } from "../components/ui";
@@ -44,6 +45,8 @@ function cleanCaptionText(text: string): string {
     .replace(/__([^_]+)__/g, "$1")
     .replace(/^\s{0,3}#{1,6}\s+/gm, "")
     .replace(/^\s*>\s?/gm, "")
+    .replace(/【小测】/g, "")
+    .replace(/\[(选择题|单选题|判断题)\]/g, "$1")
     .replace(/^\s*(?:[-*+]|\d+\.)\s+/gm, "")
     .replace(/\s+/g, " ")
     .trim();
@@ -364,7 +367,10 @@ export function ConversationPage() {
     startSpeech();
     const streamer = new SentenceStreamer((sentence) => {
       if (!speechEnabledRef.current || !callModeRef.current) return;
-      const spoken = sentence.replace(/【小测】/g, "小测题，").replace(/\*\*/g, "");
+      const spoken = sentence
+        .replace(/【小测】/g, "小测题，")
+        .replace(/\[(选择题|单选题|判断题)\]/g, "$1，")
+        .replace(/\*\*/g, "");
       if (spoken.trim()) {
         const display = cleanCaptionText(sentence);
         playerRef.current?.enqueue(spoken, voiceRef.current, display || undefined);
@@ -741,7 +747,14 @@ export function ConversationPage() {
     });
   }
 
-  function renderTextMessage(message: Message) {
+  function answerQuiz(text: string) {
+    if (busyRef.current) return;
+    void run("message", async () => {
+      await chatAction(text, callMode);
+    });
+  }
+
+  function renderTextMessage(message: Message, interactive = false) {
     if (message.role === "user") {
       return (
         <UserBubble key={`m-${message.id}`} user={user}>
@@ -752,9 +765,18 @@ export function ConversationPage() {
     const body = message.content.startsWith(NOT_COVERED)
       ? message.content.slice(NOT_COVERED.length).trimStart()
       : message.content;
+    const parsed = splitQuiz(body);
     return (
       <AssistantBlock key={`m-${message.id}`}>
-        <ChatText text={body} />
+        {parsed.body ? <ChatText text={parsed.body} /> : null}
+        {parsed.quiz ? (
+          <QuizCard
+            quiz={parsed.quiz}
+            interactive={interactive}
+            busy={busy !== null}
+            onAnswer={answerQuiz}
+          />
+        ) : null}
       </AssistantBlock>
     );
   }
@@ -894,7 +916,15 @@ export function ConversationPage() {
           <OpeningStream text={callMode ? CALL_GREETING : TEXT_GREETING} />
         </AssistantBlock>
       ) : null}
-      {reviewMessages.map((message) => renderTextMessage(message))}
+      {reviewMessages.map((message, index) =>
+        renderTextMessage(
+          message,
+          message.role === "assistant" &&
+            index === reviewMessages.length - 1 &&
+            busy === null &&
+            !pendingUser,
+        ),
+      )}
       {pendingUser ? <UserBubble user={user}>{pendingUser}</UserBubble> : null}
       {busy === "message" ? (
         <AssistantBlock>

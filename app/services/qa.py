@@ -506,7 +506,9 @@ def qa_messages(
 
 
 QUIZ_MARKER = "【小测】"
-QUIZ_REQUEST = re.compile(r"考考我|考我一?下|出(一?道)?题|测测我|测一下|检测一下|小测|来道题|测验")
+QUIZ_REQUEST = re.compile(
+    r"考考我|考我一?下|出(一?道)?题|再出(一?道)?题|再来一?道|换一?道|下一题|测测我|测一下|检测一下|小测|来道题|来一道|测验"
+)
 QUIZ_REFUSE = re.compile(r"(不要|别|不用|不想|不需要|取消|免)[^，。？！,.?!]{0,4}(小测|出题|测验)")
 
 
@@ -553,8 +555,8 @@ def chat_quiz_hint(history: list[dict], content: str) -> str:
     last_assistant = next(
         (item["content"] for item in reversed(history) if item["role"] == "assistant"), ""
     )
-    # 上一轮刚出过小测，学习者这条消息就是在作答，先评讲，不急着再考。
-    if QUIZ_MARKER in last_assistant:
+    # 上一轮刚出过小测，或正在等学习者指出判断题的错因，这条消息都是在作答，先评讲。
+    if QUIZ_MARKER in last_assistant or _quiz_feedback_role(last_assistant) == "detail":
         return QUIZ_HINT_GRADE
     return QUIZ_HINT_OPTIONAL
 
@@ -583,21 +585,38 @@ def chat_messages(
 QUIZ_STEM_MAX = 400
 QUIZ_COMMENT_MAX = 800
 QUIZ_WRONG = re.compile(
-    r"答得不对|答错了|回答错误|回答得不对|没答对|没有答对|不对|不正确|没答上来|答不上来|答不出来"
+    r"答得不对|答错了|回答错误|回答得不对|没答对|没有答对|不对|不正确|没答上来|答不上来|答不出来|选错了|判断错了|判断有误"
 )
 QUIZ_PARTIAL = re.compile(
     r"答对了一半|答对一半|部分正确|部分对了|有些对|不完整|不够完整|不全面|不够准确|不太准确|漏了|漏掉|没提到"
 )
-QUIZ_CORRECT = re.compile(r"答对了|答对|完全正确|基本正确|回答正确|说得对|答得不错|没问题")
+QUIZ_CORRECT = re.compile(
+    r"答对了|答对|完全正确|基本正确|回答正确|说得对|答得不错|没问题|选对了|判断对了|判断正确"
+)
 QUIZ_UNSURE = re.compile(r"不知道|不清楚|不会|忘了|不懂|没学过|没看过|没印象|不确定")
+QUIZ_NEED_DETAIL = re.compile(
+    r"请[^。？！\n]{0,6}(?:指出|说明|说说)|错在哪里[？?]|错在哪[？?]|哪里错了[？?]|为什么错[？?]"
+)
+QUIZ_TYPE_TAG = re.compile(r"^\s*\[(选择题|单选题|判断题)\]\s*")
+QUIZ_OPTION_LINE = re.compile(r"^\s*[A-D][.、．:：)]\s*")
 
 
 def extract_quiz_stem(content: str) -> str:
     index = content.find(QUIZ_MARKER)
     if index < 0:
         return ""
-    stem = content[index + len(QUIZ_MARKER) :].strip().lstrip("：: \n\t")
-    return stem[:QUIZ_STEM_MAX]
+    raw = content[index + len(QUIZ_MARKER) :].strip().lstrip("：: \n\t")
+    tag = QUIZ_TYPE_TAG.match(raw)
+    if tag:
+        raw = raw[tag.end() :].strip()
+        stem_lines: list[str] = []
+        for line in raw.splitlines():
+            if QUIZ_OPTION_LINE.match(line):
+                break
+            if line.strip():
+                stem_lines.append(line.strip())
+        return " ".join(stem_lines)[:QUIZ_STEM_MAX]
+    return raw[:QUIZ_STEM_MAX]
 
 
 def quiz_chapter_id(
@@ -656,6 +675,15 @@ def chat_answer_verdict(answer: str, feedback: str) -> tuple[str, str]:
     return verdict, text[:QUIZ_COMMENT_MAX]
 
 
+def _quiz_feedback_role(feedback: str) -> str:
+    text = feedback.strip()
+    if QUIZ_CORRECT.search(text) or QUIZ_WRONG.search(text) or QUIZ_PARTIAL.search(text):
+        return "grade"
+    if QUIZ_NEED_DETAIL.search(text):
+        return "detail"
+    return "other"
+
+
 def sync_conversation_quizzes(
     session: Session,
     conversation: Conversation,
@@ -692,16 +720,48 @@ def sync_conversation_quizzes(
             session.flush()
             message.question_id = question.id
             changed = True
-        if index + 1 >= len(messages) or messages[index + 1].role != "user":
-            continue
-        answer_message = messages[index + 1]
-        if answer_message.question_id is None:
-            answer_message.question_id = question.id
-            changed = True
+        user_contents: list[str] = []
+        first_answer = None
         feedback = ""
-        if index + 2 < len(messages) and messages[index + 2].role == "assistant":
-            feedback = messages[index + 2].content
-        verdict, comment = chat_answer_verdict(answer_message.content, feedback)
+        awaiting_detail = False
+        next_is_quiz = False
+        cursor = index + 1
+        while cursor < len(messages):
+            row = messages[cursor]
+            if row.role == "assistant" and QUIZ_MARKER in row.content:
+                next_is_quiz = True
+                break
+            if row.role == "user":
+                if first_answer is None:
+                    first_answer = row
+                user_contents.append(row.content)
+                awaiting_detail = False
+                cursor += 1
+                continue
+            if row.role == "assistant":
+                kind = _quiz_feedback_role(row.content)
+                if kind == "grade":
+                    feedback = row.content
+                    awaiting_detail = False
+                    break
+                if kind == "detail":
+                    awaiting_detail = True
+                    cursor += 1
+                    continue
+                if user_contents:
+                    feedback = row.content
+                    break
+            cursor += 1
+        if first_answer is None or not user_contents:
+            continue
+        if first_answer.question_id is None:
+            first_answer.question_id = question.id
+            changed = True
+        # 判断题选了「错误」后还在等学习者指出错因，暂不算完成作答；直接换题也不计入。
+        if awaiting_detail or (next_is_quiz and not feedback):
+            continue
+        answer_text = "\n".join(user_contents)
+        verdict, comment = chat_answer_verdict(answer_text, feedback)
         answer = (
             session.query(Answer)
             .filter(Answer.question_id == question.id, Answer.content != "")
@@ -712,7 +772,7 @@ def sync_conversation_quizzes(
             session.add(
                 Answer(
                     question_id=question.id,
-                    content=answer_message.content,
+                    content=answer_text,
                     verdict=verdict,
                     comment=comment,
                     reference_answer=None,
@@ -720,7 +780,12 @@ def sync_conversation_quizzes(
                 )
             )
             changed = True
-        elif feedback and (answer.verdict != verdict or answer.comment != comment):
+        elif feedback and (
+            answer.verdict != verdict
+            or answer.comment != comment
+            or answer.content != answer_text
+        ):
+            answer.content = answer_text
             answer.verdict = verdict
             answer.comment = comment
             changed = True

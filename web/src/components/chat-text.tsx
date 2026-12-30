@@ -177,6 +177,10 @@ function TextBlocks({ text }: { text: string }) {
   return <>{blocks}</>;
 }
 
+export function ChatInline({ text, className }: { text: string; className?: string }) {
+  return <span className={className}>{renderInline(text, "inline")}</span>;
+}
+
 export function ChatText({ text, className }: { text: string; className?: string }) {
   const segments = text.split(/```([^\n`]*)\n?([\s\S]*?)```/g);
   const content: ReactNode[] = [];

@@ -23,6 +23,7 @@ import type { LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { QuizCard, splitQuiz, type ParsedQuiz } from "../components/quiz-card";
 import { TechIcon } from "../components/tech-icon";
 import { UserAvatar } from "../components/user-avatar";
 import { VoiceBars } from "../components/voice-bars";
@@ -57,10 +58,18 @@ function MessageBubble({
   role,
   content,
   user,
+  quiz = null,
+  interactive = false,
+  busy = false,
+  onAnswer,
 }: {
   role: string;
   content: string;
   user: CurrentUser | null;
+  quiz?: ParsedQuiz | null;
+  interactive?: boolean;
+  busy?: boolean;
+  onAnswer?: (text: string) => void;
 }) {
   const assistant = role === "assistant";
   const uncovered = assistant && content.startsWith(NOT_COVERED);
@@ -83,7 +92,12 @@ function MessageBubble({
         {uncovered ? (
           <p className="mb-1 text-xs font-medium text-amber-600">此回答未基于你的资料</p>
         ) : null}
-        <p className="whitespace-pre-wrap break-words">{text}</p>
+        {text ? <p className="whitespace-pre-wrap break-words">{text}</p> : null}
+        {quiz && onAnswer ? (
+          <div className={cn(text && "mt-2")}>
+            <QuizCard quiz={quiz} interactive={interactive} busy={busy} onAnswer={onAnswer} />
+          </div>
+        ) : null}
       </div>
       {assistant ? null : <UserAvatar user={user} className="mt-0.5 h-7 w-7 text-[11px]" />}
     </div>
@@ -666,12 +680,12 @@ export function RecordDetailPage() {
     }, 3600);
   }
 
-  async function send() {
-    const content = input.trim();
+  async function send(override?: string) {
+    const content = (override ?? input).trim();
     if (!content || busy || dictationState !== "idle" || !detail) return;
     const controller = new AbortController();
     abortRef.current = controller;
-    setInput("");
+    if (override === undefined) setInput("");
     setPending(content);
     setStreamText("");
     setBusy(true);
@@ -687,7 +701,7 @@ export function RecordDetailPage() {
       refreshListsAfterReply();
     } catch (exc) {
       if (controller.signal.aborted) return;
-      setInput((current) => current || content);
+      if (override === undefined) setInput((current) => current || content);
       setError(exc instanceof Error ? `${exc.message}，请稍后再试` : "发送失败，请稍后再试");
     } finally {
       if (abortRef.current === controller) {
@@ -1045,14 +1059,29 @@ export function RecordDetailPage() {
               {messages.length === 0 && !pending && !busy ? (
                 <p className="py-10 text-center text-sm text-slate-400">这段记录还没有文字对话</p>
               ) : null}
-              {messages.map((message) => (
-                <MessageBubble
-                  key={message.id}
-                  role={message.role}
-                  content={message.content}
-                  user={user}
-                />
-              ))}
+              {messages.map((message, index) => {
+                const parsed =
+                  message.role === "assistant"
+                    ? splitQuiz(message.content)
+                    : { body: message.content, quiz: null };
+                const interactive =
+                  message.role === "assistant" &&
+                  index === messages.length - 1 &&
+                  !busy &&
+                  !pending;
+                return (
+                  <MessageBubble
+                    key={message.id}
+                    role={message.role}
+                    content={parsed.body}
+                    quiz={parsed.quiz}
+                    interactive={interactive}
+                    busy={busy}
+                    onAnswer={(text) => void send(text)}
+                    user={user}
+                  />
+                );
+              })}
               {pending ? <MessageBubble role="user" content={pending} user={user} /> : null}
               {busy ? (
                 <div className="flex gap-2.5">
