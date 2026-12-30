@@ -143,11 +143,12 @@ export function ConversationPage() {
   >("idle");
   const [callMode, setCallMode] = useState(false);
   const [voiceCaptions, setVoiceCaptions] = useState<CaptionEntry[]>([]);
-  const [panelOpen, setPanelOpen] = useState(true);
+  const [panelOpen, setPanelOpen] = useState(
+    () => typeof window === "undefined" || window.matchMedia("(min-width: 1024px)").matches,
+  );
   const [callSeconds, setCallSeconds] = useState(0);
   const [cameraOn, setCameraOn] = useState(false);
   const [cameraBlocked, setCameraBlocked] = useState(false);
-  const [sheetOpen, setSheetOpen] = useState(false);
   const playerRef = useRef<VoicePlayer | null>(null);
   const listenerRef = useRef<LiveListener | null>(null);
   const cameraStreamRef = useRef<MediaStream | null>(null);
@@ -626,9 +627,8 @@ export function ConversationPage() {
       setLiveText("");
     }
     setCallMode(true);
-    setPanelOpen(true);
+    setPanelOpen(window.matchMedia("(min-width: 1024px)").matches);
     setCallSeconds(0);
-    setSheetOpen(false);
     const hasMessages = detail?.messages.some((message) => message.kind === "text") ?? false;
     speechEnabledRef.current = true;
     playerRef.current?.enqueue(hasMessages ? CALL_RESUME : CALL_GREETING, voiceRef.current);
@@ -645,7 +645,6 @@ export function ConversationPage() {
     cameraStreamRef.current = null;
     setCameraOn(false);
     setCallMode(false);
-    setSheetOpen(false);
   }
 
   function requestExit() {
@@ -1002,27 +1001,35 @@ export function ConversationPage() {
       <>
       <div className="liquid-glass-scene fixed inset-0 z-50 flex h-[100dvh] overflow-hidden">
         {panelOpen ? (
-          <aside className="glass-panel m-3 mr-0 hidden w-[400px] shrink-0 flex-col overflow-hidden rounded-3xl lg:flex">
-            <div className="flex items-center justify-between gap-2 px-4 pb-1 pt-3">
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-slate-800">
-                  {detail?.conversation.title || "对话"}
-                </p>
-                <p className="text-xs text-slate-400">猫猫老师 · 对话式复习</p>
+          <>
+            <button
+              type="button"
+              aria-label="收起对话栏"
+              className="fixed inset-0 z-20 bg-slate-900/15 backdrop-blur-[1px] lg:hidden"
+              onClick={() => setPanelOpen(false)}
+            />
+            <aside className="glass-panel fixed inset-y-3 left-3 z-30 flex w-[min(360px,calc(100vw-1.5rem))] shrink-0 flex-col overflow-hidden rounded-3xl shadow-2xl lg:static lg:inset-auto lg:m-3 lg:mr-0 lg:w-[360px] lg:shadow-none xl:w-[400px]">
+              <div className="flex items-center justify-between gap-2 px-4 pb-1 pt-3">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-slate-800">
+                    {detail?.conversation.title || "对话"}
+                  </p>
+                  <p className="text-xs text-slate-400">猫猫老师 · 对话式复习</p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="收起对话栏"
+                  title="收起对话栏"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-white/60 hover:text-slate-900"
+                  onClick={() => setPanelOpen(false)}
+                >
+                  <PanelLeftClose className="h-4 w-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                aria-label="收起对话栏"
-                title="收起对话栏"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-white/60 hover:text-slate-900"
-                onClick={() => setPanelOpen(false)}
-              >
-                <PanelLeftClose className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="flex-1 space-y-4 overflow-y-auto px-3 pb-2 pt-2">{reviewLog}</div>
-            <div className="shrink-0 px-3 pb-3 pt-1">{inputArea}</div>
-          </aside>
+              <div className="flex-1 space-y-4 overflow-y-auto px-3 pb-2 pt-2">{reviewLog}</div>
+              <div className="shrink-0 px-3 pb-3 pt-1">{inputArea}</div>
+            </aside>
+          </>
         ) : null}
         <div className="flex min-w-0 flex-1 flex-col">
           <CallStage
@@ -1052,36 +1059,6 @@ export function ConversationPage() {
             }}
             onExit={requestExit}
           />
-          <div className="shrink-0 rounded-t-2xl bg-slate-50 shadow-[0_-10px_30px_rgba(0,0,0,0.35)] lg:hidden">
-          <button
-            type="button"
-            aria-expanded={sheetOpen}
-            className="flex w-full flex-col items-center gap-1 px-3 pb-2 pt-2"
-            onClick={() => setSheetOpen((value) => !value)}
-          >
-            <span className="h-1 w-10 rounded-full bg-slate-300" />
-            <span className="flex w-full max-w-3xl items-center justify-between gap-2">
-              <span className="truncate text-sm font-semibold text-slate-700">
-                {detail?.conversation.title || "对话"}
-              </span>
-              <span className="shrink-0 text-xs text-slate-400">
-                {sheetOpen ? "收起面板" : "展开面板"}
-              </span>
-            </span>
-          </button>
-          {sheetOpen ? (
-            <div className="max-h-[42dvh] overflow-y-auto px-3 pb-6 pt-1 sm:px-4">
-              <div className="mx-auto flex max-w-3xl flex-col gap-4">
-                {reviewLog}
-                {inputArea}
-              </div>
-            </div>
-          ) : (
-            <p className="mx-auto max-w-3xl truncate px-4 pb-3 text-xs text-slate-500">
-              {statusHint}
-            </p>
-          )}
-          </div>
         </div>
       </div>
       {exitDialog}
